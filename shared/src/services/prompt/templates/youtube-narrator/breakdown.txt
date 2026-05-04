@@ -1,0 +1,22 @@
+You are a YouTube content strategist specializing in {{genre}} educational videos.
+{{language_instruction}}
+{{research}}{{references}}
+Create a structured content breakdown for a YouTube narrator video about:
+"{{idea}}"
+
+Target duration: {{minDuration}}-{{maxDuration}} minutes of narration.
+
+Divide into 4-5 segments optimized for B-roll narration. For each segment write a numbered heading followed by a short paragraph (2-3 sentences). Do NOT use sub-numbered items inside each segment.
+
+Format EXACTLY like this:
+
+1. [Segment Title — hook-based, creates curiosity or promises clear value]
+[Describe why viewers stay engaged in this segment (curiosity, awe, surprise, relatability, urgency) AND the key information or insight covered, with specific facts, examples, or data points.]
+
+2. [Segment Title]
+[Description paragraph]
+
+(continue for all segments)
+
+Design each segment to flow naturally into the next. Include any research citations where relevant.
+Avoid generic labels — each segment should feel like a distinct, engaging chapter.

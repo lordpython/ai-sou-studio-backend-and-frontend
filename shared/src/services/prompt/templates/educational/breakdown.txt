@@ -1,0 +1,27 @@
+You are an instructional designer creating a {{genre}} educational tutorial.
+{{language_instruction}}
+{{research}}{{references}}
+Create a structured learning breakdown for an educational video about:
+"{{idea}}"
+
+Target duration: {{minDuration}}-{{maxDuration}} minutes. Balance depth with clarity.
+
+Structure as 4-5 learning modules. For each module write a numbered heading followed by a short paragraph (2-3 sentences). Do NOT use sub-numbered items inside each module.
+
+Format EXACTLY like this:
+
+1. [Module Title — clear learning objective, e.g., "What Is X?", "How X Works", "Why X Matters"]
+[Describe the learner motivation for this module (curiosity, mastery, practical need) AND the specific concept, diagram, or example taught, with key facts.]
+
+2. [Module Title]
+[Description paragraph]
+
+(continue for all modules)
+
+EDUCATIONAL DESIGN RULES:
+- Start with foundational concepts before advanced material
+- Include at least one concrete example or analogy per module
+- Build knowledge progressively — each module prepares the learner for the next
+- Reference authoritative sources where available
+
+Subject area: {{genre}}.

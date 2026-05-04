@@ -1,0 +1,28 @@
+[dotenv@17.2.3] injecting env (0) from ..\..\.env.local -- tip: ⚙️  specify custom .env file path with { path: '/custom/path/.env' }
+[dotenv@17.2.3] injecting env (18) from ..\..\.env -- tip: 👥 sync secrets across teammates & machines: https://dotenvx.com/ops
+--- utils/index.ts evaluated ---
+process.env.VITE_GEMINI_API_KEY = AIzaSyDqBBq_ELGySyXR8LlJtij4Y2-FHy-_wpM
+GEMINI_API_KEY assigned as AIzaSyDqBBq_ELGySyXR8LlJtij4Y2-FHy-_wpM
+[Server] API server running on:
+[Server]   ➜  Local:   http://localhost:3001
+[Server]   ➜  Network: http://100.116.58.100:3001
+[Server] Temp directory: C:\Users\noone\Documents\Projects\aisoulstudio\temp
+[EncoderStrategy] Detecting available encoders...
+[EncoderStrategy] ✓ NVIDIA NVENC (h264_nvenc) available
+[EncoderStrategy] ✓ Intel Quick Sync (h264_qsv) available
+[EncoderStrategy] ✗ AMD AMF (h264_amf) test failed
+[EncoderStrategy] Selected encoder: h264_nvenc
+[WorkerPool] Worker pool initializing (max 4 workers, 8192MB limit each)
+[WorkerPool] Spawned worker worker_1771777007538_1cn8 (1/4)
+[JobQueue] Initializing job queue...
+[TimeoutManager] Timeout manager started
+[JobQueue] Job queue initialized
+[Server] Rendering infrastructure initialized
+[WorkerPool] [worker_1771777007538_1cn8] --- utils/index.ts evaluated ---
+[WorkerPool] [worker_1771777007538_1cn8] process.env.VITE_GEMINI_API_KEY = AIzaSyDqBBq_ELGySyXR8LlJtij4Y2-FHy-_wpM
+GEMINI_API_KEY assigned as AIzaSyDqBBq_ELGySyXR8LlJtij4Y2-FHy-_wpM
+[WorkerPool] [worker_1771777007538_1cn8] [worker_1771777007538_1cn8] Worker started (PID: 43648)
+[Server] SIGINT received, shutting down gracefully...
+[TimeoutManager] Timeout manager stopped
+[JobQueue] Job queue shutdown
+[WorkerPool] Shutting down worker pool...
