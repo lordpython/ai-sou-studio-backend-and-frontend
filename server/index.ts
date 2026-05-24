@@ -31,6 +31,11 @@ const PORT = process.env.PORT || 3001;
 // --- App Initialization ---
 const app = express();
 
+// Running behind Cloud Run's proxy: trust the first proxy hop so that
+// express-rate-limit reads the real client IP from X-Forwarded-For instead of
+// throwing ERR_ERL_UNEXPECTED_X_FORWARDED_FOR / ERR_ERL_FORWARDED_HEADER.
+app.set('trust proxy', 1);
+
 // Ensure directories exist
 ensureTempDir();
 ensureJobsDir();
@@ -207,6 +212,17 @@ app.listen(Number(PORT), '0.0.0.0', async () => {
   } catch (error) {
     serverLog.warn('DeAPI model registry warm-up failed (non-fatal), will use fallback models');
   }
+});
+
+// Crash guards — keep the process alive on stray async errors instead of
+// exiting (which makes Cloud Run return 502). Critically, this also LOGS the
+// cause, so any future failure is diagnosable instead of a silent ELIFECYCLE.
+process.on('unhandledRejection', (reason: unknown) => {
+  serverLog.error('Unhandled promise rejection (server kept alive):', reason);
+});
+
+process.on('uncaughtException', (err: Error) => {
+  serverLog.error('Uncaught exception (server kept alive):', err);
 });
 
 // Graceful shutdown
