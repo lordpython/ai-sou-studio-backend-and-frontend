@@ -6,9 +6,9 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 
 // Resolve paths relative to this file so they work regardless of process.cwd()
-// packages/server/env.ts → ../../ → workspace root
+// server/env.ts → ../ → workspace root
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(__dirname, '../../');
+const root = path.resolve(__dirname, '../');
 
 // Load environment variables from .env files
 // override: true ensures .env values win over system env vars (e.g. system PORT=3000)

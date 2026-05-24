@@ -1,0 +1,8 @@
+packages:
+  - shared
+  - server
+  - frontend
+  - frontend-demo
+
+catalog:
+  "@google/genai": "^1.0.0"

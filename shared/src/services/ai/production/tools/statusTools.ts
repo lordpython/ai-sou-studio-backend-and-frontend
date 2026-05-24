@@ -1,14 +1,17 @@
 /**
  * Status Tools for Production Agent
- * 
+ *
  * Tools for checking production status and marking completion.
+ *
+ * Refactored: Uses ProductionRepository (Step 1.3) instead of direct store access.
  */
 
 import { z } from "zod";
 import { tool } from "@langchain/core/tools";
-import { productionStore } from "../store";
+import { productionRepository } from "../repositories";
 import { updateProductionSession } from "../store";
 import { validateContentPlanId } from "../utils";
+import { buildStatusResult, buildMarkCompleteResult } from "./logic";
 
 // --- Get Production Status Tool ---
 
@@ -17,29 +20,16 @@ export const getProductionStatusTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
         if (!state) {
-            return JSON.stringify({ 
+            return JSON.stringify({
                 success: true,
                 status: 'no_session',
-                message: `Session not found for sessionId: ${contentPlanId}. Make sure you are using the exact sessionId returned by plan_video.` 
+                message: `Session not found for sessionId: ${contentPlanId}. Make sure you are using the exact sessionId returned by plan_video.`
             });
         }
 
-        return JSON.stringify({
-            success: true,
-            hasContentPlan: !!state.contentPlan,
-            sceneCount: state.contentPlan?.scenes.length || 0,
-            totalDuration: state.contentPlan?.totalDuration || 0,
-            hasNarration: state.narrationSegments.length > 0,
-            narrationCount: state.narrationSegments.length,
-            hasVisuals: state.visuals.length > 0,
-            visualCount: state.visuals.length,
-            hasSFX: !!state.sfxPlan,
-            sfxSceneCount: state.sfxPlan?.scenes.length || 0,
-            isComplete: state.isComplete,
-            errors: state.errors,
-        });
+        return JSON.stringify(buildStatusResult(state));
     },
     {
         name: "get_production_status",
@@ -57,28 +47,18 @@ export const markCompleteTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
         if (!state) {
-            return JSON.stringify({ 
+            return JSON.stringify({
                 success: true,
                 status: 'no_session',
-                message: `Session not found for sessionId: ${contentPlanId}. Make sure you are using the exact sessionId returned by plan_video.` 
+                message: `Session not found for sessionId: ${contentPlanId}. Make sure you are using the exact sessionId returned by plan_video.`
             });
         }
 
         updateProductionSession(contentPlanId, { isComplete: true });
 
-        return JSON.stringify({
-            success: true,
-            message: "Production marked as complete",
-            summary: {
-                scenes: state.contentPlan?.scenes.length || 0,
-                duration: state.contentPlan?.totalDuration || 0,
-                narrations: state.narrationSegments.length,
-                visuals: state.visuals.length,
-                sfxScenes: state.sfxPlan?.scenes.length || 0,
-            },
-        });
+        return JSON.stringify(buildMarkCompleteResult(state));
     },
     {
         name: "mark_complete",
@@ -88,4 +68,3 @@ export const markCompleteTool = tool(
         }),
     }
 );
-

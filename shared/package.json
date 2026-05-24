@@ -15,6 +15,7 @@
     "@langchain/community": "^1.1.7",
     "@langchain/core": "^1.1.17",
     "@langchain/google-genai": "^2.1.13",
+    "@xstate/react": "^6.1.0",
     "arabic-reshaper": "^1.1.0",
     "clsx": "^2.1.1",
     "firebase": "^12.8.0",
@@ -24,6 +25,7 @@
     "langsmith": "^0.4.8",
     "pusher-js": "^8.4.0",
     "tailwind-merge": "^3.4.0",
+    "xstate": "^5.31.0",
     "zod": "^4.3.6",
     "zustand": "^5.0.11"
   },
@@ -31,7 +33,9 @@
     "@types/node": "^25.2.2",
     "@types/pusher-js": "^5.1.0",
     "@types/react": "^19.2.13",
+    "@xstate/graph": "^3.0.4",
     "fast-check": "^4.5.3",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.5"
   }
 }

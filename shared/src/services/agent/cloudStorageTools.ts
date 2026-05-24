@@ -25,7 +25,7 @@ let uploadProductionBundle: any = null;
 let generateProductionFolder: any = null;
 let getMixedAudio: any = null;
 let concatenateNarrationSegments: any = null;
-let productionStore: any = null;
+let productionRepo: any = null;
 
 if (isNode) {
   try {
@@ -39,8 +39,8 @@ if (isNode) {
     const audioUtils = require("./audioUtils");
     concatenateNarrationSegments = audioUtils.concatenateNarrationSegments;
 
-    const prodAgent = require("../ai/productionAgent");
-    productionStore = prodAgent.productionStore;
+    const repos = require("../ai/production/repositories");
+    productionRepo = repos.productionRepository;
   } catch (error) {
     log.warn('Failed to load dependencies', error);
   }
@@ -189,7 +189,7 @@ export const uploadProductionTool = tool(
     }
 
     // Get production state
-    const state = productionStore.get(contentPlanId);
+    const state = productionRepo.getState(contentPlanId);
     if (!state) {
       return JSON.stringify({
         success: false,

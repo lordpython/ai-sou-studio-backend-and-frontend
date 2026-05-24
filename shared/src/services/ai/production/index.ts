@@ -12,6 +12,30 @@
  * } from './production';
  */
 
+// --- Interfaces (Step 1.2–1.4) ---
+export {
+    type ToolExecutionContext,
+    type ProductionRepository,
+    type StoryModeRepository,
+    type LLMService,
+    type LLMMessage,
+    type LLMResponse,
+    type LLMToolCall,
+    type LLMToolDefinition,
+    type ToolResult,
+} from "./interfaces";
+
+// --- Repository Implementations (Step 1.3) ---
+export {
+    InMemoryProductionRepository,
+    InMemoryStoryModeRepository,
+    productionRepository,
+    storyModeRepository,
+} from "./repositories";
+
+// --- Pure Logic Layer (Step 1.1) ---
+export * as ToolLogic from "./tools/logic";
+
 // --- Types ---
 export {
     // Schemas (PascalCase as defined)
@@ -120,6 +144,15 @@ export {
     invokeRegenerateScene,
     type StoryToolResult,
 } from "./storyService";
+
+// --- Story Pipeline Orchestrator (Phase 5 step 1) ---
+export {
+    runStoryPipeline,
+    type StoryServices,
+    type StoryRepositoryReader,
+    type RunStoryPipelineInput,
+    type RunStoryPipelineResult,
+} from "./storyOrchestrator";
 
 // --- Re-exports from external modules ---
 export {

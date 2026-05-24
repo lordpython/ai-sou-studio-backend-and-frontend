@@ -2,12 +2,13 @@
  * Media Tools for Production Agent
  *
  * Tools for generating videos, animating images, and creating music.
+ *
+ * Refactored: Uses ProductionRepository (Step 1.3) instead of direct store access.
  */
 
 import { tool } from "@langchain/core/tools";
 import { agentLogger } from "../../../infrastructure/logger";
 import { GenerateVideoSchema, AnimateImageSchema, GenerateMusicSchema } from "../types";
-import { productionStore } from "../store";
 import { validateContentPlanId } from "../utils";
 import { generateMotionPrompt } from "../../../content/promptService";
 import { animateImageWithDeApi, isDeApiConfigured } from "../../../media/deapiService";
@@ -18,6 +19,17 @@ import {
 } from "../../../music/sunoService";
 import { fetchAndCacheAsBlob } from "../../../media/videoService";
 import { getEffectiveLegacyTone } from "../../../content/tripletUtils";
+import { productionRepository } from "../repositories";
+import {
+    buildVisualUpdateForVideo,
+    buildGenerateVideoResult,
+    isCloudflareBlock,
+    buildAnimateFallbackResult,
+    buildAnimateSuccessResult,
+    resolveMusicDuration,
+    buildMusicPrompt,
+    buildErrorResult,
+} from "./logic";
 
 const log = agentLogger.child('Production');
 
@@ -30,11 +42,11 @@ export const generateVideoTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
         if (!state?.contentPlan) {
-            return JSON.stringify({ 
-                success: false, 
-                error: `Content plan not found for sessionId: ${contentPlanId}. Make sure you are using the exact sessionId returned by plan_video.` 
+            return JSON.stringify({
+                success: false,
+                error: `Content plan not found for sessionId: ${contentPlanId}. Make sure you are using the exact sessionId returned by plan_video.`
             });
         }
 
@@ -61,20 +73,6 @@ export const generateVideoTool = tool(
                 useFastModel !== false
             );
 
-            const currentState = productionStore.get(contentPlanId) || state;
-
-            if (!currentState.visuals) {
-                currentState.visuals = [];
-            }
-
-            if (!currentState.visuals[sceneIndex]) {
-                currentState.visuals[sceneIndex] = {
-                    promptId: scene.id,
-                    imageUrl: videoUrl,
-                };
-            }
-
-            // Cache video as blob URL immediately to prevent expired URL issues on re-export
             let cachedBlobUrl: string | undefined;
             try {
                 cachedBlobUrl = await fetchAndCacheAsBlob(videoUrl);
@@ -83,26 +81,24 @@ export const generateVideoTool = tool(
                 log.info(` Warning: Failed to cache video blob (will use URL): ${cacheError}`);
             }
 
-            currentState.visuals[sceneIndex].imageUrl = cachedBlobUrl || videoUrl;
-            currentState.visuals[sceneIndex].videoUrl = cachedBlobUrl || videoUrl;
-            currentState.visuals[sceneIndex].type = "video";
-            currentState.visuals[sceneIndex].isAnimated = true;
-            currentState.visuals[sceneIndex].generatedWithVeo = true;
-            currentState.visuals[sceneIndex].cachedBlobUrl = cachedBlobUrl;
-            productionStore.set(contentPlanId, currentState);
+            const currentState = productionRepository.getState(contentPlanId) || state;
+            if (!currentState.visuals) {
+                currentState.visuals = [];
+            }
+            if (!currentState.visuals[sceneIndex]) {
+                currentState.visuals[sceneIndex] = {
+                    promptId: scene.id,
+                    imageUrl: videoUrl,
+                };
+            }
 
-            return JSON.stringify({
-                success: true,
-                sceneIndex,
-                duration: durationSeconds || 8,
-                model: useFastModel !== false ? "veo-3.1-fast" : "veo-3.1-standard",
-                message: `Generated professional cinematic video for scene ${sceneIndex} (${durationSeconds || 8}s) with AI-enhanced prompt`,
-            });
+            const visualUpdate = buildVisualUpdateForVideo(scene.id, videoUrl, cachedBlobUrl);
+            Object.assign(currentState.visuals[sceneIndex], visualUpdate);
+            productionRepository.setState(contentPlanId, currentState);
+
+            return JSON.stringify(buildGenerateVideoResult(sceneIndex, durationSeconds, useFastModel));
         } catch (error) {
-            return JSON.stringify({
-                success: false,
-                error: error instanceof Error ? error.message : String(error),
-            });
+            return JSON.stringify(buildErrorResult(error));
         }
     },
     {
@@ -121,11 +117,11 @@ export const animateImageTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
         if (!state?.contentPlan) {
-            return JSON.stringify({ 
-                success: false, 
-                error: `Content plan not found for sessionId: ${contentPlanId}. Make sure you are using the exact sessionId returned by plan_video.` 
+            return JSON.stringify({
+                success: false,
+                error: `Content plan not found for sessionId: ${contentPlanId}. Make sure you are using the exact sessionId returned by plan_video.`
             });
         }
 
@@ -160,36 +156,29 @@ export const animateImageTool = tool(
             );
         };
 
+        const applyVeoFallbackToState = async (videoUrl: string) => {
+            let cachedBlobUrl: string | undefined;
+            try {
+                cachedBlobUrl = await fetchAndCacheAsBlob(videoUrl);
+                log.info(` Cached video as blob URL for scene ${sceneIndex}`);
+            } catch (cacheError) {
+                log.info(` Warning: Failed to cache video blob: ${cacheError}`);
+            }
+
+            const currentState = productionRepository.getState(contentPlanId) || state;
+            if (currentState.visuals && currentState.visuals[sceneIndex]) {
+                const visualUpdate = buildVisualUpdateForVideo(scene.id, videoUrl, cachedBlobUrl);
+                Object.assign(currentState.visuals[sceneIndex], visualUpdate);
+                productionRepository.setState(contentPlanId, currentState);
+            }
+        };
+
         if (!isDeApiConfigured()) {
             log.info(` DeAPI not configured, generating professional Veo 3.1 video for scene ${sceneIndex}`);
             try {
                 const videoUrl = await tryVeoFallback();
-
-                // Cache video as blob URL immediately
-                let cachedBlobUrl: string | undefined;
-                try {
-                    cachedBlobUrl = await fetchAndCacheAsBlob(videoUrl);
-                    log.info(` Cached video as blob URL for scene ${sceneIndex}`);
-                } catch (cacheError) {
-                    log.info(` Warning: Failed to cache video blob: ${cacheError}`);
-                }
-
-                const currentState = productionStore.get(contentPlanId) || state;
-                if (currentState.visuals && currentState.visuals[sceneIndex]) {
-                    (currentState.visuals[sceneIndex] as any).imageUrl = cachedBlobUrl || videoUrl;
-                    (currentState.visuals[sceneIndex] as any).videoUrl = cachedBlobUrl || videoUrl;
-                    (currentState.visuals[sceneIndex] as any).isAnimated = true;
-                    (currentState.visuals[sceneIndex] as any).generatedWithVeo = true;
-                    (currentState.visuals[sceneIndex] as any).cachedBlobUrl = cachedBlobUrl;
-                    productionStore.set(contentPlanId, currentState);
-                }
-
-                return JSON.stringify({
-                    success: true,
-                    sceneIndex,
-                    message: `Generated professional cinematic video for scene ${sceneIndex} with AI-enhanced prompt (DeAPI not configured)`,
-                    usedVeo: true
-                });
+                await applyVeoFallbackToState(videoUrl);
+                return JSON.stringify(buildAnimateFallbackResult(sceneIndex, "DeAPI not configured"));
             } catch (veoError) {
                 return JSON.stringify({
                     success: false,
@@ -215,55 +204,21 @@ export const animateImageTool = tool(
                 sceneIndex
             );
 
-            const currentState = productionStore.get(contentPlanId) || state;
+            const currentState = productionRepository.getState(contentPlanId) || state;
             if (currentState.visuals && currentState.visuals[sceneIndex]) {
                 (currentState.visuals[sceneIndex] as any).videoUrl = videoUrl;
                 (currentState.visuals[sceneIndex] as any).isAnimated = true;
-                productionStore.set(contentPlanId, currentState);
+                productionRepository.setState(contentPlanId, currentState);
             }
 
-            return JSON.stringify({
-                success: true,
-                sceneIndex,
-                message: `Animated scene ${sceneIndex} successfully`,
-            });
+            return JSON.stringify(buildAnimateSuccessResult(sceneIndex));
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
-
-            const isCloudflareBlock = errorMessage.includes('Cloudflare') ||
-                errorMessage.includes('blocked') ||
-                errorMessage.includes('503');
-
-            if (isCloudflareBlock) {
+            if (isCloudflareBlock(error)) {
                 log.info(` DeAPI blocked by Cloudflare, generating professional Veo 3.1 video for scene ${sceneIndex}`);
                 try {
                     const videoUrl = await tryVeoFallback();
-
-                    // Cache video as blob URL immediately
-                    let cachedBlobUrl: string | undefined;
-                    try {
-                        cachedBlobUrl = await fetchAndCacheAsBlob(videoUrl);
-                        log.info(` Cached video as blob URL for scene ${sceneIndex}`);
-                    } catch (cacheError) {
-                        log.info(` Warning: Failed to cache video blob: ${cacheError}`);
-                    }
-
-                    const currentState = productionStore.get(contentPlanId) || state;
-                    if (currentState.visuals && currentState.visuals[sceneIndex]) {
-                        (currentState.visuals[sceneIndex] as any).imageUrl = cachedBlobUrl || videoUrl;
-                        (currentState.visuals[sceneIndex] as any).videoUrl = cachedBlobUrl || videoUrl;
-                        (currentState.visuals[sceneIndex] as any).isAnimated = true;
-                        (currentState.visuals[sceneIndex] as any).generatedWithVeo = true;
-                        (currentState.visuals[sceneIndex] as any).cachedBlobUrl = cachedBlobUrl;
-                        productionStore.set(contentPlanId, currentState);
-                    }
-
-                    return JSON.stringify({
-                        success: true,
-                        sceneIndex,
-                        message: `Generated professional cinematic video for scene ${sceneIndex} with AI-enhanced prompt (DeAPI blocked by Cloudflare)`,
-                        usedVeo: true
-                    });
+                    await applyVeoFallbackToState(videoUrl);
+                    return JSON.stringify(buildAnimateFallbackResult(sceneIndex, "DeAPI blocked by Cloudflare"));
                 } catch (veoError) {
                     return JSON.stringify({
                         success: false,
@@ -272,10 +227,8 @@ export const animateImageTool = tool(
                 }
             }
 
-            return JSON.stringify({
-                success: false,
-                error: errorMessage,
-            });
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            return JSON.stringify(buildErrorResult(error));
         }
     },
     {
@@ -291,7 +244,7 @@ export const generateMusicTool = tool(
     async ({ contentPlanId, style, mood, duration, instrumental }) => {
         log.info(` Generating music: ${style} - ${mood}`);
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
 
         if (!isSunoConfigured()) {
             return JSON.stringify({
@@ -301,10 +254,10 @@ export const generateMusicTool = tool(
         }
 
         try {
-            const finalDuration = duration || state?.contentPlan?.totalDuration || 60;
+            const finalDuration = resolveMusicDuration(duration, state?.contentPlan?.totalDuration);
 
             const taskId = await sunoGenerateMusic({
-                prompt: `Create ${mood} background music in ${style} style for a ${finalDuration} second video.`,
+                prompt: buildMusicPrompt(mood ?? 'ambient', style ?? 'ambient', finalDuration),
                 style: style,
                 title: `BGM - ${mood} ${style}`,
                 instrumental: instrumental !== false,
@@ -317,7 +270,7 @@ export const generateMusicTool = tool(
                 state.musicTaskId = taskId;
                 (state as any).musicUrl = tracks[0].audio_url;
                 (state as any).musicTrack = tracks[0];
-                productionStore.set(contentPlanId, state);
+                productionRepository.setState(contentPlanId, state);
             }
 
             return JSON.stringify({
@@ -329,10 +282,7 @@ export const generateMusicTool = tool(
                 message: `Generated ${style} background music (${tracks[0]?.duration}s)`,
             });
         } catch (error) {
-            return JSON.stringify({
-                success: false,
-                error: error instanceof Error ? error.message : String(error),
-            });
+            return JSON.stringify(buildErrorResult(error));
         }
     },
     {

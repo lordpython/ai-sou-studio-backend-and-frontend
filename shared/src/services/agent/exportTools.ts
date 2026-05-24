@@ -27,7 +27,7 @@ import {
 import { SongData, GeneratedImage, VideoSFXPlan, SubtitleItem } from "../../types";
 import { getSubtitles, type SubtitleResult } from "./subtitleTools";
 import { getMixedAudio, type MixedAudioResult } from "./audioMixingTools";
-import { productionStore } from "../ai/production";
+import { productionRepository } from "../ai/production/repositories";
 import { concatenateNarrationSegments } from "./audioUtils";
 
 // --- Types ---
@@ -265,7 +265,7 @@ export const exportFinalVideoTool = tool(
     log.debug(`Format: ${finalFormat}, Aspect: ${finalAspectRatio}, Quality: ${finalQuality}${preset ? `, Preset: ${preset}` : ""}`);
 
     // Get session state for auto-fetching missing data
-    const state = productionStore.get(contentPlanId);
+    const state = productionRepository.getState(contentPlanId);
     if (!state) {
       throw new ResourceNotFoundError("Production session not found. Run plan_video first to create a production session.", "export_final_video", contentPlanId);
     }
@@ -449,11 +449,11 @@ export const exportFinalVideoTool = tool(
       setExportResult(contentPlanId, result);
 
       // Also store video blob in production state for cloud upload
-      const state = productionStore.get(contentPlanId);
+      const state = productionRepository.getState(contentPlanId);
       if (state) {
         state.exportedVideo = videoBlob;
         state.exportResult = result;
-        productionStore.set(contentPlanId, state);
+        productionRepository.setState(contentPlanId, state);
       }
 
       return JSON.stringify({
@@ -589,7 +589,7 @@ export const validateExportTool = tool(
     };
 
     // Get session state
-    const state = productionStore.get(contentPlanId);
+    const state = productionRepository.getState(contentPlanId);
     if (!state) {
       result.isReady = false;
       result.errors.push("Production session not found");

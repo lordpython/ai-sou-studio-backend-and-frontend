@@ -149,28 +149,24 @@ export const useAppStore = create<AppStore>()(
             ...createProductionSlice(...a),
             ...createNavigationSlice(...a),
 
-            resetAll: () => a[0]({
+            resetAll: () => {
+                // Generation and export state live in XState actors
+                // (Phase 5 steps 2-3). Drive their resets through slice
+                // setters so the actors and their mirrored Zustand fields
+                // stay in sync.
+                const slice = a[2]();
+                slice.setGenerationStage('idle');
+                // CANCEL routes the export machine to `cancelled`; a
+                // subsequent RESET hop returns it to `idle` with default
+                // format/quality/aspectRatio/includeAudio.
+                slice.cancelExport();
+                slice._getExportActor().send({ type: 'RESET' });
+                a[0]({
                 // Conversation
                 messages: [],
                 conversationContext: { userGoals: [], extractedEntities: {}, conversationTurns: 0, clarifiedIntents: [] },
                 workflow: { isExecuting: false, progress: 0 },
                 isTyping: false,
-                // Generation
-                generationStage: 'idle',
-                generationProgress: 0,
-                generationMessage: '',
-                generationError: null,
-                isGeneratingImages: false,
-                isGeneratingMusic: false,
-                isTranscribing: false,
-                // Export
-                exportFormat: 'mp4',
-                exportQuality: 'standard',
-                exportAspectRatio: '16:9',
-                includeAudio: true,
-                isExporting: false,
-                exportProgress: 0,
-                exportedUrl: null,
                 // UI
                 activePanel: null,
                 viewMode: 'simple',
@@ -189,7 +185,8 @@ export const useAppStore = create<AppStore>()(
                     hasUnsavedChanges: false,
                 },
                 persistedProduction: null,
-            }),
+            });
+            },
         }),
         {
             name: 'ai_soul_studio_app',

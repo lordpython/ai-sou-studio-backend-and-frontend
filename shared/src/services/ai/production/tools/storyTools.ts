@@ -2,10 +2,9 @@
  * Story Tools for Production Agent
  *
  * Tools for the step-by-step story mode workflow:
- * breakdown → screenplay → characters → shotlist → voiceover
+ * breakdown -> screenplay -> characters -> shotlist -> voiceover
  *
- * All prompt text is sourced from the template system (loadTemplate/substituteVariables)
- * to stay in sync with storyPipeline.ts. No inline duplicate prompts.
+ * Refactored: Uses repository interfaces and pure logic functions.
  */
 
 import { z } from "zod";
@@ -15,130 +14,23 @@ import { agentLogger } from "../../../infrastructure/logger";
 import { GEMINI_API_KEY, MODELS } from "../../../ai/apiClient";
 import { withAILogging } from "../../../infrastructure/aiLogService";
 import { StoryModeSchema, VerifyCharacterConsistencySchema, type StoryModeState } from "../types";
-import { storyModeStore, productionStore } from "../store";
+import { productionRepository, storyModeRepository } from "../repositories";
 import { verifyCharacterConsistency } from "../../../media/visualConsistencyService";
 import { type ScreenplayScene, type CharacterProfile } from "../../../../types";
 import { toCharacterInputs } from "../../../prompt/imageStyleGuide";
 import { detectLanguage } from "../../../content/languageDetector";
 import { loadTemplate, substituteVariables } from "../../../prompt/templateLoader";
 import { buildBreakdownPrompt, generateVoiceoverScripts, BreakdownSchema, ScreenplaySchema } from "../../storyPipeline";
+import {
+    detectGenreFromTopic,
+    scoreStoryQuality,
+    mapScreenplayScenes,
+    countActsFromBreakdown,
+    extractEmotionalHooks,
+    voiceoverMapToRecord,
+} from "./logic";
 
 const log = agentLogger.child('Production');
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Strip markdown formatting from LLM-generated text.
- */
-function stripMarkdown(text: string): string {
-    return text
-        .replace(/#{1,6}\s+/g, '')
-        .replace(/\*\*([^*]*?)\*\*/g, '$1')
-        .replace(/\*([^*]*?)\*/g, '$1')
-        .replace(/`([^`]*?)`/g, '$1')
-        .replace(/^\s*[-*+]\s+/gm, '')
-        .replace(/\s{2,}/g, ' ')
-        .trim();
-}
-
-/**
- * Detect if a string looks like a scene heading rather than a character name.
- */
-function isSceneHeading(text: string): boolean {
-    const trimmed = text.trim();
-    return /^(INT\.|EXT\.)/i.test(trimmed)
-        || trimmed.length > 30
-        || trimmed.split(/\s+/).length > 4;
-}
-
-/**
- * Filter out invalid dialogue entries where the LLM confused speaker/description fields.
- */
-function sanitizeDialogue(
-    entries: Array<{ speaker: string; text: string }>
-): Array<{ speaker: string; text: string }> {
-    return entries
-        .map(d => {
-            if (!d.speaker || !d.text) return null;
-            if (isSceneHeading(d.speaker)) {
-                const rescuedText = d.text && d.text.trim().length > 5 ? d.text : d.speaker;
-                return { speaker: 'Narrator', text: stripMarkdown(rescuedText) };
-            }
-            return d;
-        })
-        .filter((d): d is { speaker: string; text: string } => d !== null && d.text.trim().length > 0);
-}
-
-/**
- * Infer a story genre from the topic text using keyword matching.
- * Falls back to 'Drama' when no clear genre signal is detected.
- */
-function detectGenreFromTopic(topic: string): string {
-    const lower = topic.toLowerCase();
-    if (/\b(horror|scary|terror|monster|ghost|haunted|nightmare)\b/.test(lower)) return 'Horror';
-    if (/\b(comedy|funny|humor|laugh|joke|comic|parody|satire)\b/.test(lower)) return 'Comedy';
-    if (/\b(romance|love|relationship|wedding|couple|heartbreak)\b/.test(lower)) return 'Romance';
-    if (/\b(action|fight|battle|war|adventure|quest|hero|mission)\b/.test(lower)) return 'Action-Adventure';
-    if (/\b(sci-fi|science fiction|space|future|robot|ai|alien|galaxy|cyberpunk)\b/.test(lower)) return 'Science Fiction';
-    if (/\b(fantasy|magic|dragon|wizard|kingdom|mythical|legend|fairy)\b/.test(lower)) return 'Fantasy';
-    if (/\b(thriller|mystery|detective|crime|suspect|murder|conspiracy|heist)\b/.test(lower)) return 'Thriller';
-    if (/\b(animation|animated|cartoon|anime|pixar)\b/.test(lower)) return 'Animation';
-    if (/\b(children|kids|family|fairy tale|bedtime)\b/.test(lower)) return 'Family';
-    if (/\b(biography|biopic|true story|real events|history)\b/.test(lower)) return 'Biographical Drama';
-    return 'Drama';
-}
-
-/**
- * Score the quality of the current story state (0–100).
- * Used by validateStoryTool to decide whether to retry.
- */
-function scoreStoryQuality(state: StoryModeState): { score: number; suggestions: string[] } {
-    const suggestions: string[] = [];
-    let score = 100;
-
-    // Breakdown quality
-    if (!state.breakdown || state.breakdown.length < 80) {
-        score -= 35;
-        suggestions.push('Breakdown is too short. Regenerate with a more specific topic.');
-    } else {
-        const actCount = (
-            state.breakdown.match(/(?:Act|Chapter|مشهد|الفصل)\s*[0-9\u0660-\u0669]+/gi) || []
-        ).length;
-        if (actCount < 3) {
-            score -= 20;
-            suggestions.push(`Only ${actCount} acts detected — story needs 3–5 distinct acts. Regenerate breakdown.`);
-        }
-        const avgWordsPerAct = state.breakdown.split(/\s+/).length / Math.max(actCount, 1);
-        if (avgWordsPerAct < 15) {
-            score -= 10;
-            suggestions.push('Act descriptions are very brief. Consider a more detailed breakdown.');
-        }
-    }
-
-    // Screenplay quality
-    if (!state.screenplay || state.screenplay.length === 0) {
-        if (state.currentStep !== 'breakdown') {
-            score -= 30;
-            suggestions.push('No screenplay yet. Call create_screenplay first.');
-        }
-    } else {
-        if (state.screenplay.length < 3) {
-            score -= 20;
-            suggestions.push(`Only ${state.screenplay.length} scenes — minimum is 3. Regenerate screenplay.`);
-        }
-        const avgActionWords = state.screenplay.reduce(
-            (sum, s) => sum + s.action.split(/\s+/).filter(Boolean).length, 0
-        ) / state.screenplay.length;
-        if (avgActionWords < 15) {
-            score -= 15;
-            suggestions.push('Scene action lines are too short. Regenerate screenplay with more vivid descriptions.');
-        }
-    }
-
-    return { score: Math.max(0, score), suggestions };
-}
 
 // ---------------------------------------------------------------------------
 // Tool: generate_breakdown
@@ -166,7 +58,6 @@ export const generateBreakdownTool = tool(
         const genre = detectGenreFromTopic(topic);
         const detectedLang = detectLanguage(topic);
 
-        // Use the canonical template — same prompt as storyPipeline.ts
         const prompt = buildBreakdownPrompt(topic, {
             formatId: 'movie-animation',
             genre,
@@ -186,7 +77,6 @@ export const generateBreakdownTool = tool(
                 () => structuredModel.invoke(prompt),
                 (r) => JSON.stringify(r),
             );
-            // Serialize acts to a numbered paragraph format the parser can reliably split
             breakdown = result.acts
                 .map((act, i) => `${i + 1}. ${act.title}\n${act.emotionalHook} ${act.narrativeBeat}`)
                 .join('\n\n');
@@ -197,7 +87,7 @@ export const generateBreakdownTool = tool(
             return JSON.stringify({ success: false, error: `Breakdown generation failed: ${msg}` });
         }
 
-        const state: StoryModeState = storyModeStore.get(id) || {
+        const state: StoryModeState = storyModeRepository.getState(id) || {
             id,
             topic,
             breakdown,
@@ -213,7 +103,7 @@ export const generateBreakdownTool = tool(
         state.genre = genre;
         state.currentStep = 'breakdown';
         state.updatedAt = Date.now();
-        storyModeStore.set(id, state);
+        storyModeRepository.setState(id, state);
 
         return JSON.stringify({
             success: true,
@@ -237,7 +127,7 @@ export const generateBreakdownTool = tool(
 export const createScreenplayTool = tool(
     async ({ sessionId }) => {
         if (!sessionId) return JSON.stringify({ success: false, error: "sessionId required" });
-        const state = storyModeStore.get(sessionId);
+        const state = storyModeRepository.getState(sessionId);
         if (!state) return JSON.stringify({ success: false, error: "Session not found. Call generate_breakdown first." });
 
         log.info(` Creating screenplay for: ${sessionId}`);
@@ -251,18 +141,9 @@ export const createScreenplayTool = tool(
 
         const isArabicContent = detectLanguage(state.breakdown) === 'ar';
         const genre = state.genre ?? detectGenreFromTopic(state.topic);
+        const actCount = countActsFromBreakdown(state.breakdown);
+        log.info(` Breakdown has ${actCount} acts -> requesting ${actCount} screenplay scenes`);
 
-        // Count acts from the stored breakdown text
-        const actMarkers = state.breakdown.match(
-            /(?:^|\n)\s*(?:مشهد|المشهد|SCENE|Act|Chapter|الفصل)\s*[0-9\u0660-\u0669\u06F0-\u06F9]+/gi
-        );
-        const listMarkers = !actMarkers?.length
-            ? state.breakdown.match(/(?:^|\n)\s*[0-9\u0660-\u0669\u06F0-\u06F9]+[.\-)]/gm)
-            : null;
-        const actCount = Math.min(Math.max((actMarkers?.length || listMarkers?.length || 3), 3), 8);
-        log.info(` Breakdown has ${actCount} acts → requesting ${actCount} screenplay scenes`);
-
-        // Use the canonical screenplay template
         const template = loadTemplate('movie-animation', 'screenplay');
         const prompt = substituteVariables(template, {
             idea: state.topic,
@@ -287,16 +168,7 @@ export const createScreenplayTool = tool(
                 () => structuredModel.invoke(prompt),
                 (r) => JSON.stringify(r),
             );
-            scenes = result.scenes.map((s, i) => ({
-                id: `scene_${i}`,
-                sceneNumber: i + 1,
-                heading: s.heading,
-                action: s.action,
-                dialogue: sanitizeDialogue(s.dialogue),
-                charactersPresent: [...new Set(
-                    s.dialogue.map(d => d.speaker).filter(sp => sp !== 'Narrator')
-                )],
-            }));
+            scenes = mapScreenplayScenes(result.scenes);
             log.info(` Screenplay generated with ${scenes.length} scenes`);
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
@@ -306,7 +178,7 @@ export const createScreenplayTool = tool(
         state.screenplay = scenes;
         state.currentStep = 'screenplay';
         state.updatedAt = Date.now();
-        storyModeStore.set(sessionId, state);
+        storyModeRepository.setState(sessionId, state);
 
         return JSON.stringify({
             success: true,
@@ -329,7 +201,7 @@ export const createScreenplayTool = tool(
 export const generateCharactersTool = tool(
     async ({ sessionId }) => {
         if (!sessionId) return JSON.stringify({ success: false, error: "sessionId required" });
-        const state = storyModeStore.get(sessionId);
+        const state = storyModeRepository.getState(sessionId);
         if (!state) return JSON.stringify({ success: false, error: "Session not found" });
 
         log.info(` Extracting characters for: ${sessionId}`);
@@ -345,7 +217,7 @@ export const generateCharactersTool = tool(
         state.characters = charactersWithRefs;
         state.currentStep = 'characters';
         state.updatedAt = Date.now();
-        storyModeStore.set(sessionId, state);
+        storyModeRepository.setState(sessionId, state);
 
         return JSON.stringify({
             success: true,
@@ -369,7 +241,7 @@ export const generateCharactersTool = tool(
 export const generateShotlistTool = tool(
     async ({ sessionId }) => {
         if (!sessionId) return JSON.stringify({ success: false, error: "sessionId required" });
-        const state = storyModeStore.get(sessionId);
+        const state = storyModeRepository.getState(sessionId);
         if (!state) return JSON.stringify({ success: false, error: "Session not found" });
         if (!state.screenplay || state.screenplay.length === 0) {
             return JSON.stringify({ success: false, error: "Screenplay is empty. Create screenplay first." });
@@ -380,7 +252,6 @@ export const generateShotlistTool = tool(
         try {
             const { breakAllScenesIntoShots, mapShotsToShotlistEntries } = await import("../../shotBreakdownAgent");
 
-            // Use detected genre instead of hardcoded 'Drama'
             const genre = state.genre ?? detectGenreFromTopic(state.topic);
             const characterInputs = toCharacterInputs(state.characters);
 
@@ -406,7 +277,7 @@ export const generateShotlistTool = tool(
             state.shotlist = shots;
             state.currentStep = 'shotlist';
             state.updatedAt = Date.now();
-            storyModeStore.set(sessionId, state);
+            storyModeRepository.setState(sessionId, state);
 
             const warning = failedSceneCount > 0
                 ? ` ${failedSceneCount} scene(s) failed and should be retried.`
@@ -437,7 +308,7 @@ export const generateShotlistTool = tool(
 export const generateVoiceoverTool = tool(
     async ({ sessionId }) => {
         if (!sessionId) return JSON.stringify({ success: false, error: "sessionId required" });
-        const state = storyModeStore.get(sessionId);
+        const state = storyModeRepository.getState(sessionId);
         if (!state) return JSON.stringify({ success: false, error: "Session not found" });
         if (!state.screenplay || state.screenplay.length === 0) {
             return JSON.stringify({ success: false, error: "Screenplay required. Call create_screenplay first." });
@@ -446,14 +317,7 @@ export const generateVoiceoverTool = tool(
         log.info(` Generating voiceover scripts for: ${sessionId} (${state.screenplay.length} scenes)`);
 
         const language = detectLanguage(state.breakdown) === 'ar' ? 'ar' : 'en';
-
-        // Extract emotional hooks from the breakdown text (best-effort)
-        const hookPattern = /(?:Emotional Hook|Hook|emotion)\s*:?\s*([^\n]{10,80})/gi;
-        const emotionalHooks: string[] = [];
-        let hookMatch;
-        while ((hookMatch = hookPattern.exec(state.breakdown)) !== null) {
-            emotionalHooks.push(hookMatch[1]!.trim());
-        }
+        const emotionalHooks = extractEmotionalHooks(state.breakdown);
 
         const voiceoverMap = await generateVoiceoverScripts(
             state.screenplay,
@@ -461,12 +325,9 @@ export const generateVoiceoverTool = tool(
             language,
         );
 
-        const voiceovers: Record<string, string> = {};
-        voiceoverMap.forEach((script, sceneId) => { voiceovers[sceneId] = script; });
-
-        state.voiceovers = voiceovers;
+        state.voiceovers = voiceoverMapToRecord(voiceoverMap);
         state.updatedAt = Date.now();
-        storyModeStore.set(sessionId, state);
+        storyModeRepository.setState(sessionId, state);
 
         log.info(` Voiceover scripts generated: ${voiceoverMap.size}/${state.screenplay.length}`);
 
@@ -492,7 +353,7 @@ export const generateVoiceoverTool = tool(
 export const validateStoryTool = tool(
     async ({ sessionId }) => {
         if (!sessionId) return JSON.stringify({ success: false, error: "sessionId required" });
-        const state = storyModeStore.get(sessionId);
+        const state = storyModeRepository.getState(sessionId);
         if (!state) return JSON.stringify({ success: false, error: "Session not found" });
 
         const { score, suggestions } = scoreStoryQuality(state);
@@ -528,7 +389,7 @@ export const verifyCharacterConsistencyTool = tool(
     async ({ sessionId, characterName }) => {
         log.info(` Verifying consistency for ${characterName} in session ${sessionId}`);
 
-        const storyState = storyModeStore.get(sessionId);
+        const storyState = storyModeRepository.getState(sessionId);
         let profileFound: any = storyState?.characters?.find((c: any) => c.name === characterName);
         let imageUrls: string[] = [];
 
@@ -537,7 +398,7 @@ export const verifyCharacterConsistencyTool = tool(
                 .filter((s: any) => s.imageUrl)
                 .map((s: any) => s.imageUrl);
         } else {
-            const pState = productionStore.get(sessionId);
+            const pState = productionRepository.getState(sessionId);
             if (pState) {
                 profileFound = pState.contentPlan?.characters?.find(c => c.name === characterName);
                 if (!profileFound) {
@@ -551,7 +412,7 @@ export const verifyCharacterConsistencyTool = tool(
 
         if (!profileFound) {
             const availableChars = storyState?.characters?.map((c: any) => c.name).join(", ") ||
-                productionStore.get(sessionId)?.contentPlan?.characters?.map(c => c.name).join(", ") || "None";
+                productionRepository.getState(sessionId)?.contentPlan?.characters?.map(c => c.name).join(", ") || "None";
             return JSON.stringify({
                 success: false,
                 error: `Character "${characterName}" not found. Available: ${availableChars}`

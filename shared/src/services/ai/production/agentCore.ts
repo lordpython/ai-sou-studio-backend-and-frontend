@@ -12,7 +12,7 @@
 import { GEMINI_API_KEY } from "../../ai/apiClient";
 import { agentLogger } from "../../infrastructure/logger";
 import { ProductionState, ProductionProgress } from "./types";
-import { productionStore } from "./store";
+import { productionRepository } from "./repositories";
 import { setGlobalProgressCallback } from "./tools/contentTools";
 
 import {
@@ -21,27 +21,10 @@ import {
     type SupervisorResult,
 } from "../subagents/supervisorAgent";
 
-// --- Re-exports from focused modules ---
-
 export { checkResultCache } from "./resultCache";
 
 const log = agentLogger.child('AgentCore');
 
-// --- Multi-Agent Entry Point ---
-
-/**
- * Run the production agent with multi-agent architecture (supervisor + subagents).
- *
- * This is the new multi-agent implementation that uses specialized subagents:
- * - IMPORT subagent: YouTube/audio import and transcription
- * - CONTENT subagent: Content planning, narration, quality validation
- * - MEDIA subagent: Visual and audio asset generation
- * - ENHANCEMENT/EXPORT subagent: Post-processing and final export
- *
- * @param userRequest User's natural language request
- * @param onProgress Optional callback for progress updates
- * @returns Production state or null if failed
- */
 export async function runProductionAgentWithSubagents(
     userRequest: string,
     onProgress?: (progress: ProductionProgress) => void,
@@ -78,7 +61,7 @@ export async function runProductionAgentWithSubagents(
 
         const result: SupervisorResult = await runSupervisorAgent(supervisorOptions);
 
-        const finalState = result.sessionId ? productionStore.get(result.sessionId) : null;
+        const finalState = result.sessionId ? productionRepository.getState(result.sessionId) : null;
 
         if (finalState) {
             const assetSummary = {
@@ -123,18 +106,10 @@ export async function runProductionAgentWithSubagents(
     }
 }
 
-// --- Session Management ---
-
-/**
- * Get a production session by ID.
- */
 export function getProductionSession(sessionId: string): ProductionState | null {
-    return productionStore.get(sessionId) || null;
+    return productionRepository.getState(sessionId);
 }
 
-/**
- * Clear a production session.
- */
 export function clearProductionSession(sessionId: string): void {
-    productionStore.delete(sessionId);
+    productionRepository.deleteSession(sessionId);
 }

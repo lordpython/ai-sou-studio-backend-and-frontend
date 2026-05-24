@@ -14,7 +14,7 @@ import { exportLogger } from '../infrastructure/logger';
 const log = exportLogger.child('AudioMixing');
 import { mixAudioWithSFX, MixConfig, SceneAudioInfo } from "../audio-processing/audioMixerService";
 import { VideoSFXPlan } from "../music/sfxService";
-import { productionStore } from "../ai/production/store";
+import { productionRepository } from "../ai/production/repositories";
 import { concatenateNarrationSegments } from "./audioUtils";
 import {
   extractAudioFromVideos,
@@ -161,7 +161,7 @@ export const mixAudioTracksTool = tool(
     log.debug(`Ducking enabled: ${duckingEnabled}, Include video audio: ${includeVideoAudio}`);
 
     // Get session state
-    const state = productionStore.get(contentPlanId);
+    const state = productionRepository.getState(contentPlanId);
 
     // Get narration URL from session if not provided
     let finalNarrationUrl = narrationUrl;
@@ -315,7 +315,7 @@ export const mixAudioTracksTool = tool(
       // Also update production state with mixed audio info
       if (state) {
         state.mixedAudio = result;
-        productionStore.set(contentPlanId, state);
+        productionRepository.setState(contentPlanId, state);
       }
 
       // Create a blob URL for the mixed audio

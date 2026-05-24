@@ -31,7 +31,8 @@ import {
   SubagentContext,
   SubagentResult,
 } from "./index";
-import { productionStore, productionTools, initializeProductionSession } from "../production";
+import { productionTools, initializeProductionSession } from "../production";
+import { productionRepository } from "../production/repositories";
 import { knowledgeBase } from "../rag/knowledgeBase";
 import { AI_CONFIG } from "../config";
 
@@ -243,7 +244,7 @@ export function createContentSubagent(apiKey: string): Subagent {
 
       // Pre-seed the store entry so the session exists before any tool call
       if (context.sessionId) {
-        const existing = productionStore.get(context.sessionId);
+        const existing = productionRepository.getState(context.sessionId);
         if (!existing) {
           await initializeProductionSession(context.sessionId);
           log.info(` Pre-initialized session: ${context.sessionId}`);

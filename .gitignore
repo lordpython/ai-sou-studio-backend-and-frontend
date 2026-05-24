@@ -1,0 +1,80 @@
+# MCP config (contains API keys)
+.mcp.json
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+firebase-debug*.log
+consolelogs.txt
+server_start*.log
+
+# Dependencies & build output
+node_modules
+dist
+dist-ssr
+build/reports/
+*.local
+
+# Temp / scratch
+temp/
+test_data/
+test_output/
+test-outputs/
+test-results/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Tooling caches
+.kiro/
+.kilo/
+.windsurf/
+.gstack/
+
+# Environment files (secrets — never commit)
+.env
+.env.local
+.env.*.local
+.env.test
+.cloudrun.env.yaml
+client.json
+
+# Android build artifacts
+android/.gradle/
+android/.idea/
+android/.kotlin/
+android/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+
+# Generated production artifacts (videos, intermediate assets) — never commit
+frontend/public/production_*/
+frontend/public/grok-video-*.mp4
+frontend/public/image_*_animated_*.png
+
+# Stray scratch files
+Untitled-*.md
+Untitled-*.ps1
+*.srt
+codebase-export.md
+codebase-map.html
+repomix-output.xml
+
+# OS files
+Thumbs.db
+nul
+
+# Claude session worktrees
+.claude/worktrees/

@@ -4,12 +4,12 @@
  * Handles tool execution failures, fallback application, and error state management.
  * Extracted from agentCore.ts for focused responsibility.
  *
- * Requirements: 6.1-6.5 — Error recovery and fallback handling
+ * Refactored: Uses ProductionRepository (Step 1.3) instead of direct store access.
  */
 
 import { agentLogger } from "../../infrastructure/logger";
 import { ProductionState, ProductionProgress } from "./types";
-import { productionStore } from "./store";
+import { productionRepository } from "./repositories";
 import { GeneratedImage } from "../../../types";
 import {
     type ToolError,
@@ -26,9 +26,6 @@ export interface ToolExecutionResult {
     fallbackApplied: boolean;
 }
 
-/**
- * Execute a tool with retry logic and fallback handling.
- */
 export async function executeToolWithRecovery(
     toolName: string,
     toolArgs: Record<string, unknown>,
@@ -42,7 +39,7 @@ export async function executeToolWithRecovery(
 
     const getToolContext = () => {
         if (sessionId) {
-            const state = productionStore.get(sessionId);
+            const state = productionRepository.getState(sessionId);
             return {
                 ...toolArgs,
                 visuals: state?.visuals,
@@ -100,10 +97,10 @@ export async function executeToolWithRecovery(
                         retryCount: 0,
                         recoverable: true,
                     };
-                    const state = productionStore.get(sessionId);
+                    const state = productionRepository.getState(sessionId);
                     if (state) {
                         state.errors.push(toolError);
-                        productionStore.set(sessionId, state);
+                        productionRepository.setState(sessionId, state);
                     }
                 }
             } catch { /* Ignore */ }
@@ -127,7 +124,6 @@ export async function executeToolWithRecovery(
             );
 
             if (fallbackResult) {
-                // Special handling for generate_visuals fallback
                 if (toolName === 'generate_visuals' && sessionId) {
                     applyVisualsFallback(sessionId);
                 }
@@ -159,12 +155,11 @@ export async function executeToolWithRecovery(
             errorTracker.recordError(toolError, false);
         }
 
-        // Store error in session state
         if (sessionId) {
-            const state = productionStore.get(sessionId);
+            const state = productionRepository.getState(sessionId);
             if (state) {
                 state.errors.push(toolError);
-                productionStore.set(sessionId, state);
+                productionRepository.setState(sessionId, state);
             }
         }
     }
@@ -172,11 +167,8 @@ export async function executeToolWithRecovery(
     return { result, fallbackApplied };
 }
 
-/**
- * Apply visual placeholders when generate_visuals fails.
- */
 function applyVisualsFallback(sessionId: string): void {
-    const state = productionStore.get(sessionId);
+    const state = productionRepository.getState(sessionId);
     if (state && state.contentPlan) {
         log.info(` Applying fallback visuals to state for ${sessionId}`);
 
@@ -201,6 +193,6 @@ function applyVisualsFallback(sessionId: string): void {
         }
 
         state.visuals = placeholders;
-        productionStore.set(sessionId, state);
+        productionRepository.setState(sessionId, state);
     }
 }

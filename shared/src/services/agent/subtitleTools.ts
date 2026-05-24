@@ -11,7 +11,7 @@ import { z } from "zod";
 import { tool } from "@langchain/core/tools";
 import { splitTextIntoSegments } from "../audio-processing/subtitleService";
 import { SubtitleItem } from "../../types";
-import { productionStore } from "../ai/production/store";
+import { productionRepository } from "../ai/production/repositories";
 import { agentLogger } from '../infrastructure/logger';
 
 const log = agentLogger.child('Subtitle');
@@ -274,7 +274,7 @@ export const generateSubtitlesTool = tool(
     // Auto-fetch narration segments from session if not provided
     let finalNarrationSegments = narrationSegments;
     if (!finalNarrationSegments || finalNarrationSegments.length === 0) {
-      const state = productionStore.get(contentPlanId);
+      const state = productionRepository.getState(contentPlanId);
       if (!state || !state.narrationSegments || state.narrationSegments.length === 0) {
         return JSON.stringify({
           success: false,

@@ -31,6 +31,13 @@ import {
 } from './jobStore.js';
 import { TEMP_DIR } from '../../utils/index.js';
 import { timeoutManager } from './timeoutManager.js';
+import {
+  startJobLifecycleActor,
+  syncJobToMachine,
+  jobStatusFromActor,
+  diffJobStatus,
+  type JobLifecycleActor,
+} from '@studio/shared/src/machines/actors/jobLifecycleAdapter.js';
 
 const log = createLogger('JobQueue');
 
@@ -47,6 +54,11 @@ export class JobQueueManager extends EventEmitter {
   private activeJobs: Set<string> = new Set();
   private initialized = false;
   private isProcessing = false;
+
+  // Per-job XState actor mirroring `job.status`. Shadow-mode for now; once
+  // every legal transition is covered, reads should move off `job.status` and
+  // onto `jobStatusFromActor(actor)`.
+  private jobActors: Map<string, JobLifecycleActor> = new Map();
 
   // Callback for when a job is ready to be processed
   private onJobReady: ((job: RenderJob) => Promise<void>) | null = null;
@@ -156,6 +168,7 @@ export class JobQueueManager extends EventEmitter {
   ): Promise<RenderJob> {
     const job = createRenderJob(sessionId, config);
     this.jobs.set(job.jobId, job);
+    this.jobActors.set(job.jobId, startJobLifecycleActor(sessionId, config));
     await saveJob(job);
 
     log.info(`Created job ${job.jobId} for session ${sessionId}`);
@@ -200,6 +213,30 @@ export class JobQueueManager extends EventEmitter {
     job.status = status;
     if (additionalData) {
       Object.assign(job, additionalData);
+    }
+
+    // Mirror the status change onto the lifecycle actor (shadow mode).
+    const actor = this.jobActors.get(jobId);
+    if (actor) {
+      switch (status) {
+        case 'complete':
+          if (additionalData?.outputPath) {
+            syncJobToMachine(actor, {
+              kind: 'encodingComplete',
+              outputPath: additionalData.outputPath as string,
+              outputSize: (additionalData.outputSize as number | undefined) ?? 0,
+            });
+          }
+          break;
+        case 'failed':
+          syncJobToMachine(actor, {
+            kind: 'encodingFailed',
+            error: (additionalData?.lastError as string | undefined) ?? 'unknown',
+          });
+          break;
+      }
+      const drift = diffJobStatus(status, actor);
+      if (drift) log.debug(`Job ${jobId} machine drift: ${drift}`);
     }
 
     // Handle state transitions
@@ -258,6 +295,16 @@ export class JobQueueManager extends EventEmitter {
     // Record heartbeat with timeout manager
     timeoutManager.recordHeartbeat(jobId);
 
+    // Mirror to lifecycle actor (shadow mode).
+    const actor = this.jobActors.get(jobId);
+    if (actor) {
+      syncJobToMachine(actor, {
+        kind: 'progress',
+        progress,
+        currentFrame: currentFrame ?? job.currentFrame ?? 0,
+      });
+    }
+
     // Emit progress (but don't save every update to disk - too frequent)
     this.emitProgress(job, message);
   }
@@ -282,9 +329,11 @@ export class JobQueueManager extends EventEmitter {
 
     job.frameManifest.receivedFrames += frameCount;
 
+    const actor = this.jobActors.get(jobId);
     if (checksums) {
       for (const cs of checksums) {
         job.frameManifest.checksums[cs.frameIndex] = cs;
+        if (actor) syncJobToMachine(actor, { kind: 'chunkReceived', checksum: cs });
       }
     }
 
@@ -538,9 +587,24 @@ export class JobQueueManager extends EventEmitter {
     // Only delete if no active subscribers
     if (!this.subscribers.has(jobId) || this.subscribers.get(jobId)!.size === 0) {
       this.jobs.delete(jobId);
+      const actor = this.jobActors.get(jobId);
+      if (actor) {
+        actor.stop();
+        this.jobActors.delete(jobId);
+      }
       await deleteJob(jobId);
       log.debug(`Cleaned up completed job ${jobId}`);
     }
+  }
+
+  /**
+   * Read the XState lifecycle actor's view of a job's status. During the
+   * shadow-mode window this should agree with `job.status`; once the class
+   * fully migrates, callers can drop the imperative field and read this.
+   */
+  getJobActorStatus(jobId: string): JobStatus | null {
+    const actor = this.jobActors.get(jobId);
+    return actor ? jobStatusFromActor(actor) : null;
   }
 
   /**

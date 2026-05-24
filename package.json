@@ -1,0 +1,27 @@
+{
+  "name": "ai-sou-studio-backend-workspace",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @studio/frontend dev",
+    "dev:host": "pnpm --filter @studio/frontend dev:host",
+    "server": "pnpm --filter @studio/server dev",
+    "dev:all": "concurrently \"pnpm run dev\" \"pnpm run server\"",
+    "dev:all:host": "concurrently \"pnpm run dev:host\" \"pnpm run server\"",
+    "build": "pnpm --filter @studio/frontend build",
+    "build:all": "pnpm -r build",
+    "preview": "pnpm --filter @studio/frontend preview",
+    "test": "pnpm --filter @studio/frontend test",
+    "test:run": "pnpm --filter @studio/frontend test:run",
+    "test:shared": "pnpm --filter @studio/shared exec vitest run",
+    "cap:sync": "pnpm --filter @studio/frontend exec cap sync",
+    "cap:android": "pnpm --filter @studio/frontend exec cap open android",
+    "cap:ios": "pnpm --filter @studio/frontend exec cap open ios",
+    "build:mobile": "pnpm run build && pnpm run cap:sync"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}

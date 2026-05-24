@@ -1,7 +1,10 @@
 /**
  * Content Tools for Production Agent
- * 
+ *
  * Tools for content planning, narration, validation, and quality control.
+ *
+ * Refactored: Uses ProductionRepository (Step 1.3) and ToolExecutionContext
+ * (Step 1.2) instead of direct store access and global callbacks.
  */
 
 import { tool } from "@langchain/core/tools";
@@ -14,13 +17,10 @@ import {
     ValidatePlanSchema,
     AdjustTimingSchema,
 } from "../types";
-import { productionStore } from "../store";
+import { type ProductionProgress, createInitialState } from "../types";
+import { productionRepository } from "../repositories";
+import { type ToolExecutionContext } from "../interfaces";
 import {
-    initializeProductionSession,
-    updateProductionSession,
-} from "../store";
-import {
-    detectLanguageFromText,
     generateSessionId,
     isValidSessionId,
     validateContentPlanId
@@ -45,13 +45,26 @@ import { type VideoPurpose } from "../../../../constants";
 import { type GeneratedImage, type Scene } from "../../../../types";
 import { cloudAutosave } from "../../../cloud/cloudStorageService";
 import { getEffectiveLegacyTone } from "../../../content/tripletUtils";
-import { type ProductionProgress, createInitialState } from "../types";
+import {
+    buildPlanVideoConfig,
+    buildPlanVideoResult,
+    resolveNarrationLanguage,
+    computeEffectiveVeoCount,
+    areVisualsComplete,
+    buildVisualsResult,
+    computeBestScore,
+    buildValidationResult,
+    canAdjustTiming,
+    buildAdjustTimingResult,
+    buildErrorResult,
+} from "./logic";
 
 const log = agentLogger.child('Production');
 
 /**
  * Global progress callback for scene-level progress reporting.
  * Set by the main agent before execution.
+ * @deprecated Use ToolExecutionContext.onProgress instead. Kept for backward compatibility.
  */
 let globalProgressCallback: ((progress: ProductionProgress) => void) | null = null;
 
@@ -74,7 +87,7 @@ function emitSceneProgress(toolName: string, currentScene: number, totalScenes: 
             currentScene,
             totalScenes,
             progress,
-            percentage: progress, // Keep for backward compatibility
+            percentage: progress,
         });
     }
 }
@@ -93,51 +106,33 @@ export const planVideoTool = tool(
                 });
             }
 
-            const config: ContentPlannerConfig = {
-                videoPurpose: (videoPurpose || "documentary") as VideoPurpose,
-                visualStyle: style || "Cinematic",
-                language: language || "en",
-            };
+            const config = buildPlanVideoConfig({ topic, targetDuration, sessionId, style, audience, language, videoPurpose });
 
             const contentPlan = await generateContentPlan(topic, {
                 targetDuration,
                 targetAudience: audience || "General audience",
-                config,
+                config: config as ContentPlannerConfig,
             });
 
             const effectiveSessionId = sessionId || generateSessionId();
-            const initialState = productionStore.get(effectiveSessionId) || createInitialState();
+            const initialState = productionRepository.getState(effectiveSessionId) || createInitialState();
             initialState.contentPlan = contentPlan;
             initialState.validation = null;
             initialState.isComplete = false;
 
-            if (productionStore.has(effectiveSessionId)) {
-                updateProductionSession(effectiveSessionId, initialState);
+            if (productionRepository.hasState(effectiveSessionId)) {
+                productionRepository.updateState(effectiveSessionId, initialState);
             } else {
-                await initializeProductionSession(effectiveSessionId, initialState);
+                await productionRepository.createSession(effectiveSessionId, initialState);
             }
 
-            // Initialize cloud autosave session (fire-and-forget, non-blocking)
             cloudAutosave.initSession(effectiveSessionId).catch(err => {
                 log.warn('Cloud autosave init failed (non-fatal):', err);
             });
 
-            return JSON.stringify({
-                success: true,
-                sessionId: effectiveSessionId,
-                sceneCount: contentPlan.scenes.length,
-                totalDuration: contentPlan.totalDuration,
-                scenes: contentPlan.scenes.map((s: { name: string; duration: number }) => ({
-                    name: s.name,
-                    duration: s.duration,
-                })),
-                message: `Created content plan with ${contentPlan.scenes.length} scenes (~${contentPlan.totalDuration}s total). IMPORTANT: Use sessionId="${effectiveSessionId}" as contentPlanId for all subsequent tool calls (narrate_scenes, generate_visuals, validate_plan, etc.)`,
-            });
+            return JSON.stringify(buildPlanVideoResult(effectiveSessionId, contentPlan));
         } catch (error) {
-            return JSON.stringify({
-                success: false,
-                error: error instanceof Error ? error.message : String(error),
-            });
+            return JSON.stringify(buildErrorResult(error));
         }
     },
     {
@@ -156,7 +151,7 @@ export const narrateScenesTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
         if (!state?.contentPlan) {
             return JSON.stringify({
                 success: false,
@@ -164,13 +159,11 @@ export const narrateScenesTool = tool(
             });
         }
 
-        // Auto-detect language from narration scripts if not provided
-        let detectedLanguage = language;
-        if (!detectedLanguage || detectedLanguage === 'auto') {
-            const sampleText = state.contentPlan.scenes[0]?.narrationScript || '';
-            detectedLanguage = detectLanguageFromText(sampleText);
-            log.info(` Auto-detected language: ${detectedLanguage} from narration text`);
-        }
+        const detectedLanguage = resolveNarrationLanguage(
+            language,
+            state.contentPlan.scenes[0]?.narrationScript || ''
+        );
+        log.info(` Auto-detected language: ${detectedLanguage} from narration text`);
 
         try {
             const narratorConfig: NarratorConfig = {
@@ -194,7 +187,7 @@ export const narrateScenesTool = tool(
 
             const syncedPlan = syncDurationsToNarration(state.contentPlan, segments);
 
-            updateProductionSession(contentPlanId, {
+            productionRepository.updateState(contentPlanId, {
                 contentPlan: syncedPlan,
                 narrationSegments: segments,
             });
@@ -206,10 +199,7 @@ export const narrateScenesTool = tool(
                 message: `Generated ${segments.length} narration segments (~${syncedPlan.totalDuration}s total)`,
             });
         } catch (error) {
-            return JSON.stringify({
-                success: false,
-                error: error instanceof Error ? error.message : String(error),
-            });
+            return JSON.stringify(buildErrorResult(error));
         }
     },
     {
@@ -230,14 +220,13 @@ export const generateVisualsTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        // Join existing generation if in progress
         if (generatingPromises.has(contentPlanId)) {
             log.info(` Joining existing generation for ${contentPlanId}`);
             return generatingPromises.get(contentPlanId)!;
         }
 
         const task = (async () => {
-            const state = productionStore.get(contentPlanId);
+            const state = productionRepository.getState(contentPlanId);
             if (!state?.contentPlan) {
                 return JSON.stringify({
                     success: false,
@@ -245,7 +234,6 @@ export const generateVisualsTool = tool(
                 });
             }
 
-            // Build CharacterInput array from the content plan's Character Bible
             const charInputs: CharacterInput[] = (state.contentPlan.characters ?? []).map(c => ({
                 name: c.name,
                 visualDescription: [c.appearance, c.clothing, c.distinguishingFeatures]
@@ -253,20 +241,17 @@ export const generateVisualsTool = tool(
                 facialTags: c.consistencyKey,
             }));
 
-            // Helper: build an anchored image prompt using character identity data when available
             function buildScenePrompt(scene: Scene, extractedStyle: VisualStyle | null): { prompt: string; seed?: number } {
                 const sceneDescLower = scene.visualDescription.toLowerCase();
                 const presentChars = charInputs.filter(c => sceneDescLower.includes(c.name.toLowerCase()));
 
                 if (presentChars.length === 0) {
-                    // No characters matched — use existing style-injection path
                     const prompt = extractedStyle
                         ? injectStyleIntoPrompt(scene.visualDescription, extractedStyle)
                         : scene.visualDescription;
                     return { prompt };
                 }
 
-                // Characters present — use fromShotBreakdown for full identity anchoring
                 const styleOverride: ExtractedStyleOverride | undefined = extractedStyle
                     ? { colorPalette: extractedStyle.colorPalette, moodKeywords: extractedStyle.moodKeywords }
                     : undefined;
@@ -290,8 +275,7 @@ export const generateVisualsTool = tool(
                 return { prompt: serializeStyleGuideAsText(guide), seed };
             }
 
-            // Check if already generated
-            if (state.visuals && state.visuals.length >= state.contentPlan.scenes.length && state.visuals.every(v => v.imageUrl)) {
+            if (areVisualsComplete(state.visuals, state.contentPlan.scenes.length)) {
                 log.info(` Visuals already generated for ${contentPlanId}, skipping`);
                 return JSON.stringify({
                     success: true,
@@ -304,14 +288,10 @@ export const generateVisualsTool = tool(
                 const visuals: GeneratedImage[] = state.visuals ? [...state.visuals] : [];
                 const totalScenes = state.contentPlan.scenes.length;
                 const BATCH_SIZE = 3;
+                const effectiveVeoCount = computeEffectiveVeoCount(veoVideoCount, totalScenes);
 
-                const effectiveVeoCount = Math.min(Math.max(0, veoVideoCount), 5, totalScenes);
-
-                // Declare extractedStyle early so Veo fallback can use buildScenePrompt(scene, extractedStyle)
-                // It will be null during Veo generation and populated afterwards for remaining scenes
                 let extractedStyle: VisualStyle | null = null;
 
-                // --- Veo Scenes: Use Veo 3.1 for first N scenes ---
                 if (effectiveVeoCount > 0) {
                     const { generateProfessionalVideo } = await import("../../../media/videoService");
 
@@ -359,11 +339,10 @@ export const generateVisualsTool = tool(
                             type: isVideoScene ? "video" : "image",
                         };
 
-                        updateProductionSession(contentPlanId, { visuals });
+                        productionRepository.updateState(contentPlanId, { visuals });
                     }
                 }
 
-                // --- Extract Visual Style from first scene for consistency ---
                 if (visuals[0]?.imageUrl) {
                     try {
                         log.info(` Extracting visual style from first scene for consistency`);
@@ -374,7 +353,6 @@ export const generateVisualsTool = tool(
                     }
                 }
 
-                // --- Remaining Scenes: Parallel batch processing ---
                 const remainingScenes = state.contentPlan.scenes.slice(effectiveVeoCount);
 
                 for (let batchStart = 0; batchStart < remainingScenes.length; batchStart += BATCH_SIZE) {
@@ -429,21 +407,14 @@ export const generateVisualsTool = tool(
                         }
                     }
 
-                    updateProductionSession(contentPlanId, { visuals });
+                    productionRepository.updateState(contentPlanId, { visuals });
                 }
 
                 const successCount = visuals.filter(v => v?.imageUrl).length;
 
-                return JSON.stringify({
-                    success: true,
-                    visualCount: successCount,
-                    message: `Generated ${successCount}/${totalScenes} visuals using parallel batching`,
-                });
+                return JSON.stringify(buildVisualsResult(successCount, totalScenes));
             } catch (error) {
-                return JSON.stringify({
-                    success: false,
-                    error: error instanceof Error ? error.message : String(error),
-                });
+                return JSON.stringify(buildErrorResult(error));
             } finally {
                 generatingPromises.delete(contentPlanId);
             }
@@ -468,7 +439,7 @@ export const planSFXTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
         if (!state?.contentPlan) {
             return JSON.stringify({
                 success: false,
@@ -486,7 +457,7 @@ export const planSFXTool = tool(
 
             const sfxPlan = await generateVideoSFXPlanWithAudio(state.contentPlan.scenes, "documentary" as VideoPurpose);
 
-            updateProductionSession(contentPlanId, { sfxPlan });
+            productionRepository.updateState(contentPlanId, { sfxPlan });
 
             return JSON.stringify({
                 success: true,
@@ -494,10 +465,7 @@ export const planSFXTool = tool(
                 message: `Created SFX plan with ${sfxPlan.scenes.length} scene sound effects`,
             });
         } catch (error) {
-            return JSON.stringify({
-                success: false,
-                error: error instanceof Error ? error.message : String(error),
-            });
+            return JSON.stringify(buildErrorResult(error));
         }
     },
     {
@@ -516,7 +484,7 @@ export const validatePlanTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
         if (!state?.contentPlan) {
             return JSON.stringify({
                 success: false,
@@ -527,39 +495,19 @@ export const validatePlanTool = tool(
         try {
             const validation = await validateContentPlan(state.contentPlan);
 
-            const bestQualityScore = validation.score > state.bestQualityScore
-                ? validation.score
-                : state.bestQualityScore;
+            const bestQualityScore = computeBestScore(validation.score, state.bestQualityScore);
 
-            updateProductionSession(contentPlanId, {
+            productionRepository.updateState(contentPlanId, {
                 validation,
                 qualityScore: validation.score,
                 bestQualityScore,
             });
 
-            const nextState = productionStore.get(contentPlanId) || state;
-            const needsImprovement = validation.score < 80;
-            const canRetry = nextState.qualityIterations < 2;
+            const nextState = productionRepository.getState(contentPlanId) || state;
 
-            return JSON.stringify({
-                success: true,
-                approved: validation.approved,
-                score: validation.score,
-                bestScore: bestQualityScore,
-                iterations: nextState.qualityIterations,
-                needsImprovement,
-                canRetry,
-                issues: validation.issues,
-                suggestions: validation.suggestions,
-                message: validation.approved
-                    ? `Plan approved with score ${validation.score}/100 (best: ${bestQualityScore}/100)`
-                    : `Plan needs improvement. Score: ${validation.score}/100 (best: ${bestQualityScore}/100). ${canRetry ? 'Can retry quality improvement.' : 'Max retries reached.'}`,
-            });
+            return JSON.stringify(buildValidationResult(validation, bestQualityScore, nextState.qualityIterations));
         } catch (error) {
-            return JSON.stringify({
-                success: false,
-                error: error instanceof Error ? error.message : String(error),
-            });
+            return JSON.stringify(buildErrorResult(error));
         }
     },
     {
@@ -578,7 +526,7 @@ export const adjustTimingTool = tool(
         const validationError = validateContentPlanId(contentPlanId);
         if (validationError) return validationError;
 
-        const state = productionStore.get(contentPlanId);
+        const state = productionRepository.getState(contentPlanId);
         if (!state?.contentPlan) {
             return JSON.stringify({
                 success: false,
@@ -593,7 +541,7 @@ export const adjustTimingTool = tool(
             });
         }
 
-        if (state.qualityIterations >= 2) {
+        if (!canAdjustTiming(state.qualityIterations)) {
             return JSON.stringify({
                 success: false,
                 error: `Maximum quality iterations (2) reached. Best score: ${state.bestQualityScore}/100`,
@@ -605,23 +553,14 @@ export const adjustTimingTool = tool(
             const syncedPlan = syncDurationsToNarration(state.contentPlan, state.narrationSegments);
 
             const qualityIterations = state.qualityIterations + 1;
-            updateProductionSession(contentPlanId, {
+            productionRepository.updateState(contentPlanId, {
                 contentPlan: syncedPlan,
                 qualityIterations,
             });
 
-            return JSON.stringify({
-                success: true,
-                iteration: qualityIterations,
-                totalDuration: syncedPlan.totalDuration,
-                sceneCount: syncedPlan.scenes.length,
-                message: `Adjusted timing to match narration (iteration ${qualityIterations}/2). Total duration: ${syncedPlan.totalDuration}s. Call validate_plan again to check improvement.`,
-            });
+            return JSON.stringify(buildAdjustTimingResult(qualityIterations, syncedPlan.totalDuration, syncedPlan.scenes.length));
         } catch (error) {
-            return JSON.stringify({
-                success: false,
-                error: error instanceof Error ? error.message : String(error),
-            });
+            return JSON.stringify(buildErrorResult(error));
         }
     },
     {

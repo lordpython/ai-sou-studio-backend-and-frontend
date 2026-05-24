@@ -1,0 +1,902 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`machine snapshots > contentQualityLoopMachine shape 1`] = `
+{
+  "contextKeys": [
+    "consecutivePlanVideoCalls",
+    "contentPlan",
+    "maxQualityIterations",
+    "narrationSegments",
+    "planVideoResult",
+    "qualityIterations",
+    "qualityScore",
+  ],
+  "id": "contentQualityLoop",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [],
+    "states": {
+      "adjusting": {
+        "initial": "[object Object]",
+        "on": [
+          "DEDUP_TRIGGERED",
+          "MAX_ITERATIONS_REACHED",
+          "STUCK_DETECTED",
+          "TIMING_ADJUSTED",
+        ],
+        "type": "atomic",
+      },
+      "completed": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "final",
+      },
+      "initializing": {
+        "initial": "[object Object]",
+        "on": [
+          "PLAN_CREATED",
+        ],
+        "type": "atomic",
+      },
+      "narrating": {
+        "initial": "[object Object]",
+        "on": [
+          "VALIDATION_RESULT",
+        ],
+        "type": "atomic",
+      },
+      "planning": {
+        "initial": "[object Object]",
+        "on": [
+          "NARRATION_COMPLETE",
+        ],
+        "type": "atomic",
+      },
+      "validating": {
+        "initial": "[object Object]",
+        "on": [
+          "QUALITY_FAILED",
+          "QUALITY_PASSED",
+        ],
+        "states": {
+          "failed": {
+            "initial": "[object Object]",
+            "on": [],
+            "type": "atomic",
+          },
+          "scoring": {
+            "initial": "[object Object]",
+            "on": [],
+            "type": "atomic",
+          },
+        },
+        "type": "compound",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > exportMachine shape 1`] = `
+{
+  "contextKeys": [
+    "aspectRatio",
+    "error",
+    "exportedUrl",
+    "format",
+    "includeAudio",
+    "jobId",
+    "progress",
+    "quality",
+  ],
+  "id": "export",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [
+      "CANCEL",
+      "ERROR",
+      "RESET",
+    ],
+    "states": {
+      "cancelled": {
+        "initial": "[object Object]",
+        "on": [
+          "RESET",
+        ],
+        "type": "atomic",
+      },
+      "complete": {
+        "initial": "[object Object]",
+        "on": [
+          "RESET",
+        ],
+        "type": "atomic",
+      },
+      "configuring": {
+        "initial": "[object Object]",
+        "on": [
+          "CONFIGURE",
+          "START_EXPORT",
+        ],
+        "type": "atomic",
+      },
+      "error": {
+        "initial": "[object Object]",
+        "on": [
+          "RESET",
+        ],
+        "type": "atomic",
+      },
+      "exporting": {
+        "initial": "[object Object]",
+        "on": [],
+        "states": {
+          "encoding": {
+            "initial": "[object Object]",
+            "on": [
+              "ENCODING_COMPLETE",
+              "ENCODING_PROGRESS",
+            ],
+            "type": "atomic",
+          },
+          "finalizing": {
+            "initial": "[object Object]",
+            "on": [
+              "EXPORT_COMPLETE",
+            ],
+            "type": "atomic",
+          },
+          "initializing": {
+            "initial": "[object Object]",
+            "on": [
+              "QUEUED",
+              "UPLOAD_PROGRESS",
+            ],
+            "type": "atomic",
+          },
+          "queued": {
+            "initial": "[object Object]",
+            "on": [
+              "ENCODING_PROGRESS",
+            ],
+            "type": "atomic",
+          },
+          "uploading": {
+            "initial": "[object Object]",
+            "on": [
+              "QUEUED",
+              "UPLOAD_COMPLETE",
+              "UPLOAD_PROGRESS",
+            ],
+            "type": "atomic",
+          },
+        },
+        "type": "compound",
+      },
+      "idle": {
+        "initial": "[object Object]",
+        "on": [
+          "CONFIGURE",
+          "START_EXPORT",
+        ],
+        "type": "atomic",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > generationMachine shape 1`] = `
+{
+  "contextKeys": [
+    "currentScene",
+    "error",
+    "message",
+    "progress",
+    "totalScenes",
+  ],
+  "id": "generation",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [],
+    "states": {
+      "complete": {
+        "initial": "[object Object]",
+        "on": [
+          "RESET",
+        ],
+        "type": "atomic",
+      },
+      "error": {
+        "initial": "[object Object]",
+        "on": [
+          "RESET",
+          "START_PLANNING",
+          "START_TRANSCRIPTION",
+        ],
+        "type": "atomic",
+      },
+      "generatingImages": {
+        "initial": "[object Object]",
+        "on": [
+          "ERROR",
+          "IMAGE_GENERATION_COMPLETE",
+          "IMAGE_PROGRESS",
+          "RESET",
+          "START_MUSIC_GENERATION",
+        ],
+        "type": "atomic",
+      },
+      "generatingMusic": {
+        "initial": "[object Object]",
+        "on": [
+          "ERROR",
+          "MUSIC_GENERATION_COMPLETE",
+          "RESET",
+        ],
+        "type": "atomic",
+      },
+      "idle": {
+        "initial": "[object Object]",
+        "on": [
+          "START_IMAGE_GENERATION",
+          "START_MUSIC_GENERATION",
+          "START_PLANNING",
+          "START_TRANSCRIPTION",
+        ],
+        "type": "atomic",
+      },
+      "planning": {
+        "initial": "[object Object]",
+        "on": [
+          "ERROR",
+          "PLANNING_COMPLETE",
+          "RESET",
+          "START_IMAGE_GENERATION",
+        ],
+        "type": "atomic",
+      },
+      "transcribing": {
+        "initial": "[object Object]",
+        "on": [
+          "ERROR",
+          "RESET",
+          "TRANSCRIPTION_COMPLETE",
+        ],
+        "type": "atomic",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > jobLifecycleMachine shape 1`] = `
+{
+  "contextKeys": [
+    "completedAt",
+    "config",
+    "createdAt",
+    "currentFrame",
+    "frameManifest",
+    "jobId",
+    "lastError",
+    "lastHeartbeat",
+    "maxRetries",
+    "outputPath",
+    "progress",
+    "retryCount",
+    "sessionId",
+    "startedAt",
+    "status",
+    "workerId",
+  ],
+  "id": "jobLifecycle",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [],
+    "states": {
+      "complete": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "final",
+      },
+      "encoding": {
+        "initial": "[object Object]",
+        "on": [
+          "ENCODING_COMPLETE",
+          "ENCODING_FAILED",
+          "HEARTBEAT",
+          "PROGRESS_UPDATE",
+          "STALL",
+          "TIMEOUT",
+        ],
+        "type": "atomic",
+      },
+      "failed": {
+        "initial": "[object Object]",
+        "on": [
+          "RETRY",
+        ],
+        "type": "atomic",
+      },
+      "pending": {
+        "initial": "[object Object]",
+        "on": [
+          "CREATE",
+        ],
+        "type": "atomic",
+      },
+      "queued": {
+        "initial": "[object Object]",
+        "on": [
+          "RECOVERY_PASS_1",
+          "WORKER_READY",
+        ],
+        "type": "atomic",
+      },
+      "recovering": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "atomic",
+      },
+      "uploading": {
+        "initial": "[object Object]",
+        "on": [
+          "CHUNK_RECEIVED",
+          "FINALIZE",
+        ],
+        "type": "atomic",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > jobQueueMachine shape 1`] = `
+{
+  "contextKeys": [
+    "activeJobs",
+    "maxConcurrentJobs",
+  ],
+  "id": "jobQueue",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [],
+    "states": {
+      "running": {
+        "initial": "[object Object]",
+        "on": [
+          "CLEANUP_JOB",
+          "JOB_COMPLETED",
+          "JOB_FAILED",
+          "SHUTDOWN",
+          "SUBMIT_JOB",
+        ],
+        "type": "atomic",
+      },
+      "shutdown": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "final",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > parallelEngineMachine shape 1`] = `
+{
+  "contextKeys": [
+    "completedTasks",
+    "concurrencyLimit",
+    "executionId",
+    "failedTasks",
+    "inProgressTasks",
+    "isCancelled",
+    "queuedTasks",
+    "totalTasks",
+  ],
+  "id": "parallelEngine",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [],
+    "states": {
+      "cancelled": {
+        "initial": "[object Object]",
+        "on": [
+          "SUBMIT_TASKS",
+        ],
+        "type": "atomic",
+      },
+      "executing": {
+        "initial": "[object Object]",
+        "on": [
+          "ALL_COMPLETE",
+          "CANCEL",
+          "TASK_COMPLETED",
+          "TASK_FAILED",
+          "TASK_RETRIED",
+          "TASK_STARTED",
+        ],
+        "type": "atomic",
+      },
+      "idle": {
+        "initial": "[object Object]",
+        "on": [
+          "SUBMIT_TASKS",
+        ],
+        "type": "atomic",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > parallelTaskMachine shape 1`] = `
+{
+  "contextKeys": [
+    "attempts",
+    "endTime",
+    "error",
+    "maxAttempts",
+    "result",
+    "startTime",
+    "state",
+    "taskId",
+    "taskType",
+  ],
+  "id": "parallelTask",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [],
+    "states": {
+      "cancelled": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "final",
+      },
+      "completed": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "final",
+      },
+      "failed": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "final",
+      },
+      "inProgress": {
+        "initial": "[object Object]",
+        "on": [
+          "CANCEL",
+          "FAILURE",
+          "MAX_RETRIES_EXCEEDED",
+          "SUCCESS",
+        ],
+        "type": "atomic",
+      },
+      "queued": {
+        "initial": "[object Object]",
+        "on": [
+          "CANCEL",
+          "EXECUTE",
+          "START",
+        ],
+        "type": "atomic",
+      },
+      "retrying": {
+        "initial": "[object Object]",
+        "on": [
+          "CANCEL",
+          "MAX_RETRIES_EXCEEDED",
+          "RETRY",
+        ],
+        "type": "atomic",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > productionPipelineMachine shape 1`] = `
+{
+  "contextKeys": [
+    "completedStages",
+    "errors",
+    "iteration",
+    "maxIterations",
+    "productionState",
+    "progress",
+    "qualityIterations",
+    "qualityScore",
+    "sessionId",
+    "userRequest",
+  ],
+  "id": "productionPipeline",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [
+      "CANCEL",
+      "STAGE_FAILED",
+      "TOOL_EXECUTED",
+      "TOOL_FAILED",
+    ],
+    "states": {
+      "cancelled": {
+        "initial": "[object Object]",
+        "on": [
+          "START",
+        ],
+        "type": "atomic",
+      },
+      "complete": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "final",
+      },
+      "error": {
+        "initial": "[object Object]",
+        "on": [
+          "CANCEL",
+          "RETRY",
+        ],
+        "type": "atomic",
+      },
+      "idle": {
+        "initial": "[object Object]",
+        "on": [
+          "START",
+        ],
+        "type": "atomic",
+      },
+      "running": {
+        "initial": "[object Object]",
+        "on": [],
+        "states": {
+          "analyzingIntent": {
+            "initial": "[object Object]",
+            "on": [
+              "INTENT_ANALYZED",
+            ],
+            "type": "atomic",
+          },
+          "contentStage": {
+            "initial": "[object Object]",
+            "on": [],
+            "states": {
+              "adjusting": {
+                "initial": "[object Object]",
+                "on": [
+                  "ITERATION_LIMIT_REACHED",
+                  "TIMING_ADJUSTED",
+                ],
+                "type": "atomic",
+              },
+              "completed": {
+                "initial": "[object Object]",
+                "on": [],
+                "type": "atomic",
+              },
+              "initializing": {
+                "initial": "[object Object]",
+                "on": [
+                  "CONTENT_INIT_COMPLETE",
+                ],
+                "type": "atomic",
+              },
+              "narrating": {
+                "initial": "[object Object]",
+                "on": [
+                  "NARRATION_COMPLETE",
+                ],
+                "type": "atomic",
+              },
+              "planning": {
+                "initial": "[object Object]",
+                "on": [
+                  "CONTENT_PLAN_CREATED",
+                ],
+                "type": "atomic",
+              },
+              "validating": {
+                "initial": "[object Object]",
+                "on": [
+                  "QUALITY_PASSED",
+                ],
+                "states": {
+                  "checking": {
+                    "initial": "[object Object]",
+                    "on": [
+                      "QUALITY_SCORED",
+                    ],
+                    "type": "atomic",
+                  },
+                  "evaluating": {
+                    "initial": "[object Object]",
+                    "on": [],
+                    "type": "atomic",
+                  },
+                  "failed": {
+                    "initial": "[object Object]",
+                    "on": [
+                      "QUALITY_FAILED",
+                      "QUALITY_PASSED",
+                    ],
+                    "type": "atomic",
+                  },
+                  "passed": {
+                    "initial": "[object Object]",
+                    "on": [],
+                    "type": "atomic",
+                  },
+                },
+                "type": "compound",
+              },
+            },
+            "type": "compound",
+          },
+          "enhancementExportStage": {
+            "initial": "[object Object]",
+            "on": [],
+            "states": {
+              "completed": {
+                "initial": "[object Object]",
+                "on": [],
+                "type": "atomic",
+              },
+              "exporting": {
+                "initial": "[object Object]",
+                "on": [
+                  "ENHANCEMENT_EXPORT_COMPLETED",
+                ],
+                "type": "atomic",
+              },
+              "generatingSubtitles": {
+                "initial": "[object Object]",
+                "on": [
+                  "ENHANCEMENT_EXPORT_COMPLETED",
+                ],
+                "type": "atomic",
+              },
+              "mixingAudio": {
+                "initial": "[object Object]",
+                "on": [
+                  "ENHANCEMENT_EXPORT_COMPLETED",
+                  "ENHANCEMENT_EXPORT_FAILED",
+                ],
+                "type": "atomic",
+              },
+            },
+            "type": "compound",
+          },
+          "finalizing": {
+            "initial": "[object Object]",
+            "on": [],
+            "type": "atomic",
+          },
+          "importStage": {
+            "initial": "[object Object]",
+            "on": [],
+            "states": {
+              "completed": {
+                "initial": "[object Object]",
+                "on": [],
+                "type": "atomic",
+              },
+              "invoking": {
+                "initial": "[object Object]",
+                "on": [
+                  "IMPORT_COMPLETED",
+                  "IMPORT_FAILED",
+                  "IMPORT_SKIPPED",
+                ],
+                "type": "atomic",
+              },
+              "skipped": {
+                "initial": "[object Object]",
+                "on": [],
+                "type": "atomic",
+              },
+            },
+            "type": "compound",
+          },
+          "mediaStage": {
+            "initial": "[object Object]",
+            "on": [],
+            "states": {
+              "completed": {
+                "initial": "[object Object]",
+                "on": [],
+                "type": "atomic",
+              },
+              "generatingVisuals": {
+                "initial": "[object Object]",
+                "on": [
+                  "MEDIA_COMPLETED",
+                  "MEDIA_FAILED",
+                ],
+                "type": "atomic",
+              },
+            },
+            "type": "compound",
+          },
+          "routingAfterIntent": {
+            "initial": "[object Object]",
+            "on": [],
+            "type": "atomic",
+          },
+        },
+        "type": "compound",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > sseClientMachine shape 1`] = `
+{
+  "contextKeys": [
+    "lastEventId",
+    "maxPollingAttempts",
+    "maxReconnectAttempts",
+    "pollingAttempts",
+    "reconnectAttempts",
+    "url",
+  ],
+  "id": "sseClient",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [],
+    "states": {
+      "connected": {
+        "initial": "[object Object]",
+        "on": [
+          "COMPLETE",
+          "CONNECTION_ERROR",
+          "DISCONNECT",
+          "DISCONNECTED",
+          "EVENT_RECEIVED",
+        ],
+        "type": "atomic",
+      },
+      "connecting": {
+        "initial": "[object Object]",
+        "on": [
+          "CONNECTED",
+          "CONNECTION_ERROR",
+        ],
+        "type": "atomic",
+      },
+      "disconnected": {
+        "initial": "[object Object]",
+        "on": [
+          "CONNECT",
+        ],
+        "type": "atomic",
+      },
+      "polling": {
+        "initial": "[object Object]",
+        "on": [
+          "COMPLETE",
+          "CONNECTED",
+          "DISCONNECT",
+          "POLL_FAILURE",
+          "POLL_SUCCESS",
+        ],
+        "type": "atomic",
+      },
+      "reconnecting": {
+        "initial": "[object Object]",
+        "on": [
+          "CONNECTED",
+          "CONNECTION_ERROR",
+          "DISCONNECT",
+          "FALLBACK_TO_POLLING",
+        ],
+        "type": "atomic",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
+
+exports[`machine snapshots > storyPipelineMachine shape 1`] = `
+{
+  "contextKeys": [
+    "breakdown",
+    "characters",
+    "currentStep",
+    "error",
+    "formatId",
+    "genre",
+    "language",
+    "screenplay",
+    "sessionId",
+    "shotlist",
+    "targetDurationSeconds",
+    "topic",
+  ],
+  "id": "storyPipeline",
+  "initial": "[object Object]",
+  "states": {
+    "initial": "[object Object]",
+    "on": [],
+    "states": {
+      "breakdown": {
+        "initial": "[object Object]",
+        "on": [
+          "BREAKDOWN_COMPLETE",
+          "CANCEL",
+          "STEP_FAILED",
+        ],
+        "type": "atomic",
+      },
+      "characters": {
+        "initial": "[object Object]",
+        "on": [
+          "CANCEL",
+          "CHARACTERS_COMPLETE",
+          "STEP_FAILED",
+        ],
+        "type": "atomic",
+      },
+      "complete": {
+        "initial": "[object Object]",
+        "on": [],
+        "type": "final",
+      },
+      "error": {
+        "initial": "[object Object]",
+        "on": [
+          "CANCEL",
+        ],
+        "type": "atomic",
+      },
+      "idle": {
+        "initial": "[object Object]",
+        "on": [
+          "START",
+        ],
+        "type": "atomic",
+      },
+      "screenplay": {
+        "initial": "[object Object]",
+        "on": [
+          "CANCEL",
+          "SCREENPLAY_COMPLETE",
+          "STEP_FAILED",
+        ],
+        "type": "atomic",
+      },
+      "shotlist": {
+        "initial": "[object Object]",
+        "on": [
+          "CANCEL",
+          "SHOTLIST_COMPLETE",
+          "STEP_FAILED",
+        ],
+        "type": "atomic",
+      },
+    },
+    "type": "compound",
+  },
+}
+`;
