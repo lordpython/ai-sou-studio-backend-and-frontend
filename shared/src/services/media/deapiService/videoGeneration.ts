@@ -6,7 +6,6 @@ import { cloudAutosave } from '../../cloud/cloudStorageService';
 import { mediaLogger } from '../../infrastructure/logger';
 import {
   DEAPI_DIRECT_BASE,
-  DEFAULT_VIDEO_MODEL,
   isBrowser,
   API_KEY,
   base64ToBlob,
@@ -19,6 +18,7 @@ import {
   DeApiRateLimitError,
 } from './config';
 import { isDeApiConfigured } from './apiConfig';
+import { DEAPI_DEFAULTS, resolveVideoModel } from './models';
 import { removeImageBackground } from './styleProcessing';
 
 const log = mediaLogger.child('DeAPI:Video');
@@ -28,6 +28,23 @@ import type {
   BatchGenerationResult,
   BatchGenerationProgress,
 } from './types';
+
+/** DeAPI LTX-2 video constraints: 49-241 frames rendered at 24 fps (~2-10s clips). */
+export const DEAPI_VIDEO_FPS = 24;
+export const DEAPI_MIN_FRAMES = 49;
+export const DEAPI_MAX_FRAMES = 241;
+export const DEAPI_MAX_CLIP_SECONDS = DEAPI_MAX_FRAMES / DEAPI_VIDEO_FPS;
+
+/** Frame counts per motion strength preset, at DEAPI_VIDEO_FPS. */
+export const DEAPI_MOTION_FRAMES = {
+  subtle: 73,
+  moderate: 121,
+  dynamic: 241,
+} as const;
+
+/** Clamp a requested frame count into the range DeAPI accepts. */
+export const clampDeApiFrames = (frames: number): number =>
+  Math.max(DEAPI_MIN_FRAMES, Math.min(DEAPI_MAX_FRAMES, Math.round(frames)));
 
 export const generateVideoWithDeApi = async (
   params: Txt2VideoParams,
@@ -50,7 +67,7 @@ export const generateVideoWithDeApi = async (
 
   const {
     prompt,
-    model = DEFAULT_VIDEO_MODEL,
+    model = DEAPI_DEFAULTS.VIDEO_MODEL,
     guidance = 0,
     steps = 1,
     frames = 120,
@@ -81,27 +98,21 @@ export const generateVideoWithDeApi = async (
       signal: AbortSignal.timeout(60_000),
     });
   } else {
-    // Server: send multipart/form-data directly to DeAPI.
-    const formData = new FormData();
-    formData.append("prompt", prompt);
-    formData.append("model", model);
-    formData.append("width", width.toString());
-    formData.append("height", height.toString());
-    formData.append("guidance", guidance.toString());
-    formData.append("steps", steps.toString());
-    formData.append("frames", frames.toString());
-    formData.append("fps", fps.toString());
-    formData.append("seed", seed.toString());
-    if (webhook_url) formData.append("webhook_url", webhook_url);
+    // Server: v2 /videos/generations accepts JSON (v1 txt2video was multipart).
+    const jsonBody: Record<string, unknown> = {
+      prompt, model, width, height, guidance, steps, frames, fps, seed,
+    };
+    if (webhook_url) jsonBody.webhook_url = webhook_url;
 
-    response = await fetch(`${DEAPI_DIRECT_BASE}/txt2video`, {
+    response = await fetch(`${DEAPI_DIRECT_BASE}/videos/generations`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${API_KEY}`,
         Accept: "application/json",
+        "Content-Type": "application/json",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AISoulStudio/1.0",
       },
-      body: formData,
+      body: JSON.stringify(jsonBody),
       signal: AbortSignal.timeout(60_000),
     });
   }
@@ -191,6 +202,8 @@ export const animateImageWithDeApi = async (
     targetDurationSeconds?: number;
     seed?: number;
     removeBackground?: boolean;
+    /** Video model slug — validated against the registry, defaults to LTX-2.3 22B. */
+    model?: string;
     onProgress?: (progress: number, preview?: string) => void;
   },
 ): Promise<string> => {
@@ -240,19 +253,13 @@ export const animateImageWithDeApi = async (
   const formData = new FormData();
   const imageBlob = await base64ToBlob(base64Image);
 
-  const motionFrameMap = {
-    subtle: 73,
-    moderate: 121,
-    dynamic: 241,
-  } as const;
   const motionStrength = options?.motionStrength || 'moderate';
   const rawFrames = options?.targetDurationSeconds
-    ? Math.round(options.targetDurationSeconds * 24)
-    : (motionFrameMap[motionStrength] || 121);
-  // DeAPI LTX-2 limits: 49-241 frames at 24 fps (~2-10s). Clamp at source.
-  const frames = Math.max(49, Math.min(241, rawFrames));
+    ? Math.round(options.targetDurationSeconds * DEAPI_VIDEO_FPS)
+    : (DEAPI_MOTION_FRAMES[motionStrength] || DEAPI_MOTION_FRAMES.moderate);
+  const frames = clampDeApiFrames(rawFrames);
   if (frames !== rawFrames) {
-    log.warn(`Frame count clamped: ${rawFrames} → ${frames} (DeAPI limit 49-241)`);
+    log.warn(`Frame count clamped: ${rawFrames} → ${frames} (DeAPI limit ${DEAPI_MIN_FRAMES}-${DEAPI_MAX_FRAMES})`);
   }
 
   const safeWidth = Math.max(width, 512);
@@ -266,8 +273,8 @@ export const animateImageWithDeApi = async (
   formData.append("frames", frames.toString());
   formData.append("width", safeWidth.toString());
   formData.append("height", safeHeight.toString());
-  formData.append("fps", "24");
-  formData.append("model", DEFAULT_VIDEO_MODEL);
+  formData.append("fps", DEAPI_VIDEO_FPS.toString());
+  formData.append("model", resolveVideoModel(options?.model));
   formData.append("guidance", "0");
   formData.append("steps", "1");
   formData.append("seed", (options?.seed ?? -1).toString());
@@ -294,7 +301,7 @@ export const animateImageWithDeApi = async (
       signal: AbortSignal.timeout(60_000),
     });
   } else {
-    response = await fetch(`${DEAPI_DIRECT_BASE}/img2video`, {
+    response = await fetch(`${DEAPI_DIRECT_BASE}/videos/animations`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${API_KEY}`,

@@ -8,10 +8,11 @@ import { mediaLogger } from '../../infrastructure/logger';
 
 const log = mediaLogger.child('DeAPI');
 
-export const DEAPI_DIRECT_BASE = "https://api.deapi.ai/api/v1/client";
+// v2 API base (https://docs.deapi.ai/api/v2/overview). The v1 client base is
+// retained only for prompt-enhancement endpoints, which share the v1 URL path.
+export const DEAPI_DIRECT_BASE = "https://api.deapi.ai/api/v2";
+export const DEAPI_V1_CLIENT_BASE = "https://api.deapi.ai/api/v1/client";
 export const PROXY_BASE = "/api/deapi/proxy";
-export const DEFAULT_VIDEO_MODEL = 'Ltx2_3_22B_Dist_INT8';
-export const DEFAULT_IMAGE_MODEL = 'Flux1schnell';
 
 const RATE_LIMIT_MS = 60 * 1000;
 const GLOBAL_THROTTLE_MS = 3500;
@@ -262,17 +263,22 @@ export const getDeApiDimensions = (
   }
 };
 
-export const pollRequest = async (
+/**
+ * Poll GET /jobs/{id} until the job settles. Returns the full job payload so
+ * callers can read either `result_url` (binary results) or `result` (text
+ * results: transcription, OCR, embeddings).
+ */
+export const pollJob = async (
   requestId: string,
   onProgress?: (progress: number, preview?: string) => void
-): Promise<string> => {
+): Promise<DeApiResponse> => {
   if (isBrowser) {
     try {
       const { waitForJobViaWebSocket, isWebSocketAvailable } = await import('../deapiWebSocket.js');
       if (isWebSocketAvailable()) {
         log.info(`Using WebSocket for request: ${requestId}`);
         const wsResult = await waitForJobViaWebSocket(requestId, onProgress);
-        if (wsResult !== null) return wsResult;
+        if (wsResult !== null) return { request_id: requestId, status: 'done', result_url: wsResult };
         log.info(`WebSocket timed out, falling back to polling for ${requestId}`);
       }
     } catch {
@@ -303,7 +309,7 @@ export const pollRequest = async (
         headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AISoulStudio/1.0";
       }
 
-      const response = await fetch(`${API_BASE}/request-status/${requestId}`, { headers });
+      const response = await fetch(`${API_BASE}/jobs/${requestId}`, { headers });
 
       if (response.status === 429) {
         consecutive429Count++;
@@ -339,18 +345,19 @@ export const pollRequest = async (
       const rawData = await response.json();
       const data = (rawData.data || rawData) as DeApiResponse;
 
-      if (data.status === "done" && data.result_url) {
+      if (data.status === "done" && (data.result_url || data.result !== undefined)) {
         log.info(`Generation complete after ${attempt + 1} polls`);
-        return data.result_url;
+        return data;
       }
 
       if (data.status === "error") {
         throw new Error(data.error || "Generation failed at provider");
       }
 
-      if (data.progress) {
+      if (data.progress !== undefined && data.progress !== null) {
         log.debug(`Progress: ${data.progress}% (poll ${attempt + 1}/${maxAttempts})`);
-        const progressValue = parseFloat(data.progress);
+        // v2 returns progress as a number; v1 returned a string — accept both.
+        const progressValue = typeof data.progress === 'number' ? data.progress : parseFloat(data.progress);
         if (!Number.isNaN(progressValue)) {
           onProgress?.(progressValue, data.preview ?? undefined);
         }
@@ -372,8 +379,20 @@ export const pollRequest = async (
   }
 
   throw new Error(
-    `Video generation timed out after ${maxAttempts} polling attempts (~${Math.round((maxAttempts * baseDelayMs) / 60000)} minutes)`
+    `Generation timed out after ${maxAttempts} polling attempts (~${Math.round((maxAttempts * baseDelayMs) / 60000)} minutes)`
   );
+};
+
+/** Poll a job and return its result file URL. Throws if the job produced no file. */
+export const pollRequest = async (
+  requestId: string,
+  onProgress?: (progress: number, preview?: string) => void
+): Promise<string> => {
+  const data = await pollJob(requestId, onProgress);
+  if (!data.result_url) {
+    throw new Error(`Job ${requestId} completed without a result file URL`);
+  }
+  return data.result_url;
 };
 
 // --- Semaphore ---

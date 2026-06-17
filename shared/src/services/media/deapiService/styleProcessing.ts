@@ -41,7 +41,7 @@ export const removeImageBackground = async (
   if (isBrowser) {
     response = await fetch('/api/deapi/img-rmbg', { method: 'POST', body: formData });
   } else {
-    response = await fetch(`${DEAPI_DIRECT_BASE}/img-rmbg`, {
+    response = await fetch(`${DEAPI_DIRECT_BASE}/images/background-removals`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${API_KEY}`,
@@ -129,7 +129,7 @@ export const applyStyleConsistency = async (
   if (isBrowser) {
     response = await fetch('/api/deapi/img2img', { method: 'POST', body: formData });
   } else {
-    response = await fetch(`${DEAPI_DIRECT_BASE}/img2img`, {
+    response = await fetch(`${DEAPI_DIRECT_BASE}/images/edits`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${API_KEY}`,

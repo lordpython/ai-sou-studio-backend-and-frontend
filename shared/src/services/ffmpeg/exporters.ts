@@ -26,7 +26,7 @@ import { preloadAssets, clearFrameCache } from "./assetLoader";
 import { prepareAudio } from "./audioPreparation";
 import { runRenderPipeline } from "./renderPipeline";
 import { getServerRenderQuality, getFormatRenderQuality } from "./formatQuality";
-import { initExportSession, uploadFrameBatch, finalizeAndDownload, type UploadFrame } from "./exportUpload";
+import { initExportSession, uploadFrameBatch, finalizeAndDownload, ExportServerUnreachableError, type UploadFrame } from "./exportUpload";
 import { persistExport } from "./exportPersistence";
 import { ffmpegLogger } from '../infrastructure/logger';
 
@@ -97,7 +97,20 @@ export async function exportVideoWithFFmpeg(
 
     try {
         onProgress({ stage: "preparing", progress: 10, message: "Initializing render session...", renderedAt: Date.now() });
-        const sessionId = await initExportSession(audioBlob, FPS, width, height, qualityValue, totalFrames);
+        let sessionId: string;
+        try {
+            sessionId = await initExportSession(audioBlob, FPS, width, height, qualityValue, totalFrames);
+        } catch (initError) {
+            // Server unreachable and no rendering work done yet — fall back to the
+            // browser-side WASM exporter instead of failing the whole export.
+            if (initError instanceof ExportServerUnreachableError) {
+                // The outer finally closes this path's audioContext; the WASM
+                // exporter prepares its own audio from scratch.
+                log.warn('Export server unreachable, falling back to client-side WASM export', initError);
+                return exportVideoClientSide(songData, onProgress, config, options);
+            }
+            throw initError;
+        }
 
         onProgress({ stage: "preparing", progress: 20, message: "Loading high-res assets...", renderedAt: Date.now() });
         const assets = await preloadAssets(songData, { width, height }, (p) => {

@@ -87,11 +87,19 @@ const upload = multer({
     limits: { fileSize: MAX_SINGLE_FILE }
 });
 
+// v2 API bases. Prompt-enhancement endpoints intentionally remain on the v1
+// client path per the deAPI v2 docs.
+const DEAPI_V2_BASE = 'https://api.deapi.ai/api/v2';
+const DEAPI_V1_CLIENT_BASE = 'https://api.deapi.ai/api/v1/client';
+
 const DEAPI_PROXY_RULES: ProxyEndpointRule[] = [
-    { methods: ['POST'], pattern: /^txt2img$/ },
-    { methods: ['GET'], pattern: /^request-status\/[A-Za-z0-9_-]+$/ },
-    { methods: ['POST'], pattern: /^predict$/ },
+    { methods: ['POST'], pattern: /^images\/generations$/ },
+    { methods: ['POST'], pattern: /^embeddings$/ },
+    { methods: ['GET'], pattern: /^jobs\/[A-Za-z0-9_-]+$/ },
     { methods: ['GET'], pattern: /^models$/ },
+    { methods: ['GET'], pattern: /^account\/balance$/ },
+    // Legacy v1-era paths kept during transition for cached frontend bundles
+    { methods: ['GET'], pattern: /^request-status\/[A-Za-z0-9_-]+$/ },
 ];
 
 function getWebhookSecret(): string | undefined {
@@ -214,7 +222,7 @@ router.post('/img2video', upload.single('first_frame_image'), async (req: Reques
             formData.append('webhook_url', req.body.webhook_url as string);
         }
 
-        const response = await fetch('https://api.deapi.ai/api/v1/client/img2video', {
+        const response = await fetch(`${DEAPI_V2_BASE}/videos/animations`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${DEAPI_API_KEY}`,
@@ -255,7 +263,7 @@ router.post('/txt2video', async (req: Request, res: Response): Promise<void> => 
     const { prompt, model, width, height, frames, guidance, steps, seed } = body;
 
     try {
-        const response = await fetch('https://api.deapi.ai/api/v1/client/txt2video', {
+        const response = await fetch(`${DEAPI_V2_BASE}/videos/generations`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${DEAPI_API_KEY}`,
@@ -316,7 +324,7 @@ router.post('/img-rmbg', upload.single('image'), async (req: Request, res: Respo
             formData.append('webhook_url', req.body.webhook_url as string);
         }
 
-        const response = await fetch('https://api.deapi.ai/api/v1/client/img-rmbg', {
+        const response = await fetch(`${DEAPI_V2_BASE}/images/background-removals`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${DEAPI_API_KEY}`,
@@ -381,7 +389,7 @@ router.post('/img2img', upload.single('image'), async (req: Request, res: Respon
         if (req.body.guidance === undefined) formData.append('guidance', '5');
         if (req.body.steps === undefined) formData.append('steps', '4');
 
-        const response = await fetch('https://api.deapi.ai/api/v1/client/img2img', {
+        const response = await fetch(`${DEAPI_V2_BASE}/images/edits`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${DEAPI_API_KEY}`,
@@ -473,6 +481,7 @@ interface DeApiWebhookPayload {
     data?: {
         job_request_id?: string;
         status?: string;
+        job_type?: string;
         result_url?: string;
         error_code?: string;
         error_message?: string;
@@ -636,7 +645,8 @@ const handleMultipartPromptEnhance = (type: 'video' | 'image2image') =>
                 req.file.originalname || 'frame.png',
             );
 
-            const response = await fetch(`https://api.deapi.ai/api/v1/client/prompt/${type}`, {
+            // Prompt enhancement stays on the v1 client path (per v2 docs)
+            const response = await fetch(`${DEAPI_V1_CLIENT_BASE}/prompt/${type}`, {
                 method: 'POST',
                 headers: {
                     Authorization: `Bearer ${DEAPI_API_KEY}`,
@@ -711,7 +721,8 @@ router.post('/prompt/:type', async (req: Request, res: Response): Promise<void> 
             };
         }
 
-        const response = await fetch(`https://api.deapi.ai/api/v1/client/prompt/${type}`, {
+        // Prompt enhancement stays on the v1 client path (per v2 docs)
+        const response = await fetch(`${DEAPI_V1_CLIENT_BASE}/prompt/${type}`, {
             method: 'POST',
             headers: fetchHeaders,
             body: fetchBody,
@@ -725,6 +736,120 @@ router.post('/prompt/:type', async (req: Request, res: Response): Promise<void> 
         res.status(500).json({ error: err.message || 'Prompt enhancement failed' });
     }
 });
+
+// ============================================================
+// Generic multipart forwarders for v2 capability endpoints.
+// Browser sends FormData here; we re-build it server-side (with auth) and
+// forward to deAPI. File fields are read from disk and cleaned up after.
+// ============================================================
+
+interface MultipartForwardConfig {
+    /** Server route path, e.g. '/speech'. */
+    route: string;
+    /** v2 path, e.g. '/audio/speech'. */
+    v2Path: string;
+    /** Multer file fields: { name, required } — at most one file per field. */
+    files: Array<{ name: string; required: boolean }>;
+    /** Human-readable label for error messages. */
+    label: string;
+}
+
+const MULTIPART_FORWARD_ROUTES: MultipartForwardConfig[] = [
+    { route: '/speech', v2Path: '/audio/speech', label: 'speech', files: [{ name: 'ref_audio', required: false }] },
+    { route: '/music', v2Path: '/audio/music', label: 'music', files: [{ name: 'reference_audio', required: false }] },
+    { route: '/transcribe', v2Path: '/audio/transcriptions', label: 'transcription', files: [{ name: 'source_file', required: false }] },
+    { route: '/ocr', v2Path: '/images/ocr', label: 'OCR', files: [{ name: 'image', required: true }] },
+    { route: '/img-upscale', v2Path: '/images/upscales', label: 'image upscale', files: [{ name: 'image', required: true }] },
+    { route: '/vid-upscale', v2Path: '/videos/upscales', label: 'video upscale', files: [{ name: 'video', required: true }] },
+    {
+        route: '/video-replace', v2Path: '/videos/replacements', label: 'video replacement',
+        files: [{ name: 'video', required: true }, { name: 'ref_image', required: true }],
+    },
+    { route: '/audio-sync', v2Path: '/videos/audio-syncs', label: 'audio-sync video', files: [{ name: 'audio', required: true }] },
+];
+
+for (const config of MULTIPART_FORWARD_ROUTES) {
+    const fileFields = config.files.map((f) => ({ name: f.name, maxCount: 1 }));
+
+    router.post(config.route, upload.fields(fileFields), async (req: Request, res: Response): Promise<void> => {
+        const uploadedFiles = (req.files ?? {}) as Record<string, Express.Multer.File[]>;
+        const cleanupAll = async () => {
+            for (const fileList of Object.values(uploadedFiles)) {
+                for (const file of fileList) {
+                    await safeUnlinkAsync(file.path);
+                }
+            }
+        };
+
+        if (!DEAPI_API_KEY) {
+            await cleanupAll();
+            res.status(500).json({ error: 'DeAPI API key not configured on server' });
+            return;
+        }
+
+        for (const fileSpec of config.files) {
+            if (fileSpec.required && !uploadedFiles[fileSpec.name]?.[0]) {
+                await cleanupAll();
+                res.status(400).json({ error: `${fileSpec.name} file is required for ${config.label}` });
+                return;
+            }
+        }
+
+        try {
+            const formData = new FormData();
+
+            for (const [field, value] of Object.entries(req.body ?? {})) {
+                // webhook_url requires SSRF validation, like the dedicated routes
+                if (field === 'webhook_url') {
+                    if (!isAllowedWebhookUrl(value as string)) {
+                        await cleanupAll();
+                        res.status(400).json({ error: 'webhook_url must use HTTPS on an allowed domain (set DEAPI_ALLOWED_WEBHOOK_HOSTS to extend)' });
+                        return;
+                    }
+                }
+                if (typeof value === 'string') {
+                    formData.append(field, value);
+                }
+            }
+
+            for (const fileSpec of config.files) {
+                const file = uploadedFiles[fileSpec.name]?.[0];
+                if (!file) continue;
+                const buffer = await fs.promises.readFile(file.path);
+                formData.append(
+                    fileSpec.name,
+                    new Blob([buffer], { type: file.mimetype || 'application/octet-stream' }),
+                    file.originalname || fileSpec.name,
+                );
+            }
+
+            const response = await fetch(`${DEAPI_V2_BASE}${config.v2Path}`, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${DEAPI_API_KEY}`,
+                    Accept: 'application/json',
+                },
+                body: formData,
+            });
+
+            await cleanupAll();
+
+            if (response.status === 429) {
+                const retryAfter = response.headers.get('retry-after') || '30';
+                res.status(429).json({ error: 'Rate limit exceeded', retryAfter: parseInt(retryAfter, 10) });
+                return;
+            }
+
+            const data = await response.json();
+            res.status(response.status).json(data);
+        } catch (error: unknown) {
+            await cleanupAll();
+            const err = error as Error;
+            deapiLog.error(`${config.label} forward error:`, err);
+            res.status(500).json({ error: err.message || `DeAPI ${config.label} failed` });
+        }
+    });
+}
 
 // ---------------------------------------------------------------------------
 // GET /models — Proxy deAPI model list for browser consumption
@@ -749,7 +874,7 @@ router.get('/models', async (req: Request, res: Response): Promise<void> => {
         }
 
         const qs = params.toString();
-        const deapiUrl = `https://api.deapi.ai/api/v1/client/models${qs ? `?${qs}` : ''}`;
+        const deapiUrl = `${DEAPI_V2_BASE}/models${qs ? `?${qs}` : ''}`;
 
         const response = await fetch(deapiUrl, {
             method: 'GET',
@@ -791,7 +916,12 @@ router.use('/proxy', async (req: Request, res: Response): Promise<void> => {
         return;
     }
 
-    const deapiUrl = buildProxyUrl('https://api.deapi.ai/api/v1/client', endpoint, req.query);
+    // Legacy v1 polling path from cached frontend bundles → v2 jobs endpoint
+    const v2Endpoint = endpoint.startsWith('request-status/')
+        ? endpoint.replace(/^request-status\//, 'jobs/')
+        : endpoint;
+
+    const deapiUrl = buildProxyUrl(DEAPI_V2_BASE, v2Endpoint, req.query);
 
     try {
         const fetchOptions: RequestInit = {
@@ -818,7 +948,7 @@ router.use('/proxy', async (req: Request, res: Response): Promise<void> => {
                 // Multipart/form-data callers should use the dedicated endpoints
                 // (/img2video, /img2img, /img-rmbg) which handle file uploads properly.
                 res.status(415).json({
-                    error: `Unsupported content type: ${contentType.split(';')[0].trim()}. The general proxy only accepts application/json. Use the dedicated upload endpoints for multipart/form-data.`,
+                    error: `Unsupported content type: ${(contentType.split(';')[0] ?? contentType).trim()}. The general proxy only accepts application/json. Use the dedicated upload endpoints for multipart/form-data.`,
                 });
                 return;
             }

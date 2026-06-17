@@ -16,6 +16,17 @@ export interface UploadFrame {
     name: string;
 }
 
+/** Thrown when the export server cannot be reached at all (connection refused). */
+export class ExportServerUnreachableError extends Error {
+    constructor(cause?: unknown) {
+        super(
+            'Cannot reach the export server. Make sure it is running (npm run dev:all) or check your network connection.'
+        );
+        this.name = 'ExportServerUnreachableError';
+        this.cause = cause;
+    }
+}
+
 const MAX_UPLOAD_RETRIES = 3;
 const INITIAL_BACKOFF_MS = 500;
 const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504]);
@@ -34,7 +45,8 @@ function isRetryableUploadError(error: unknown): boolean {
         return RETRYABLE_STATUS_CODES.has(status);
     }
 
-    return /fetch failed|network|timeout|temporarily unavailable/i.test(error.message);
+    // "fetch failed" is Node/undici wording; "Failed to fetch" is the browser's.
+    return /fetch failed|failed to fetch|network|timeout|temporarily unavailable/i.test(error.message);
 }
 
 async function uploadFrameBatchOnce(sessionId: string, batch: UploadFrame[]): Promise<void> {
@@ -73,13 +85,19 @@ export async function initExportSession(
     formData.append("quality", String(quality));
     formData.append("totalFrames", String(totalFrames));
 
-    const res = await fetch(`${SERVER_URL}/api/export/init`, {
-        method: "POST",
-        body: formData,
-    });
+    let res: Response;
+    try {
+        res = await fetch(`${SERVER_URL}/api/export/init`, {
+            method: "POST",
+            body: formData,
+        });
+    } catch (err) {
+        // fetch() rejects with TypeError when the connection is refused.
+        throw new ExportServerUnreachableError(err);
+    }
 
     if (!res.ok) {
-        throw new Error("Failed to initialize export session");
+        throw new Error(`Failed to initialize export session (HTTP ${res.status})`);
     }
 
     const { sessionId } = await res.json();

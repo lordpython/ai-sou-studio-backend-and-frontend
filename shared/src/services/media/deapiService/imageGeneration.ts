@@ -93,7 +93,7 @@ export const generateImageWithDeApi = async (
 
   const rawData = await withExponentialBackoff(async () => {
     await deapiGlobalLimiter.waitForSlot();
-    const response = await fetch(`${API_BASE}/txt2img`, {
+    const response = await fetch(`${API_BASE}/images/generations`, {
       method: "POST",
       headers,
       body: JSON.stringify(requestBody),
@@ -102,7 +102,7 @@ export const generateImageWithDeApi = async (
 
     if (!response.ok) {
       const errText = await response.text();
-      let errorMessage = `DeAPI txt2img request failed (${response.status})`;
+      let errorMessage = `DeAPI image generation request failed (${response.status})`;
 
       try {
         const errJson = JSON.parse(errText);

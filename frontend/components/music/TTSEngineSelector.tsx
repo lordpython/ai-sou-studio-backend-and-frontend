@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { TTSProvider, DeApiTtsModel } from '@/services/media/narratorService';
 import { DEAPI_TTS_MODELS } from '@/services/media/narratorService';
+import { TTS_MODEL_META } from '@/services/media/deapiService/models';
 
 interface TTSEngineSelectorProps {
   onSelect: (provider: TTSProvider, model?: DeApiTtsModel) => void;
@@ -69,21 +70,28 @@ export function TTSEngineSelector({
           <label className="text-sm font-semibold text-gray-200">
             DeAPI TTS Model
           </label>
-          <select 
-            value={selectedModel} 
+          <select
+            value={selectedModel}
             onChange={handleModelChange}
             className="p-2 bg-gray-900 border border-gray-700 rounded text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           >
-            <option value={DEAPI_TTS_MODELS.QWEN3_VOICE_DESIGN}>
-              Qwen3 VoiceDesign (12Hz 1.7B)
-            </option>
-            {/* Add more models here as they become available */}
+            {(Object.entries(TTS_MODEL_META) as [DeApiTtsModel, typeof TTS_MODEL_META[DeApiTtsModel]][]).map(([slug, meta]) => (
+              <option key={slug} value={slug}>
+                {meta.name}
+              </option>
+            ))}
           </select>
-          <div className="text-xs text-gray-400 space-y-1">
-            <p>• <strong>Qwen3 VoiceDesign:</strong> 12Hz model with voice design capabilities</p>
-            <p>• Max 5000 characters, supports 9 languages</p>
-            <p>• MP3 format, 24kHz sample rate</p>
-          </div>
+          {(() => {
+            const meta = TTS_MODEL_META[selectedModel];
+            if (!meta) return null;
+            return (
+              <div className="text-xs text-gray-400 space-y-1">
+                <p>• <strong>{meta.name}:</strong> {meta.description}</p>
+                <p>• Max {meta.maxChars} characters, {meta.languages.length === 1 ? meta.languages[0] : `${meta.languages.length} languages`}</p>
+                <p>• {meta.format.toUpperCase()} format, {meta.sampleRate / 1000}kHz sample rate</p>
+              </div>
+            );
+          })()}
         </div>
       )}
 

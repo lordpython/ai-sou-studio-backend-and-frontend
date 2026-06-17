@@ -23,11 +23,13 @@ const log = mediaLogger.child('useDeApiModels');
 export interface UseDeApiModelsResult {
     /** Image models (txt2img + img2img). */
     imageModels: DiscoveredModel[];
-    /** Video models (txt2video, img2video, aud2video). */
+    /** Video models (txt2video, img2video, audio2video). */
     videoModels: DiscoveredModel[];
     /** TTS models (txt2audio, predict). */
     ttsModels: DiscoveredModel[];
-    /** Utility models (img-rmbg, img-upscale, etc.). */
+    /** Music models (txt2music). */
+    musicModels: DiscoveredModel[];
+    /** Utility models (background removal, upscaling, transcription, OCR). */
     utilityModels: DiscoveredModel[];
     /** True while initial fetch is in progress. */
     isLoading: boolean;
@@ -78,6 +80,7 @@ export function useDeApiModels(): UseDeApiModelsResult {
     const [imageModels, setImageModels] = useState<DiscoveredModel[]>(buildFallbackImageModels);
     const [videoModels, setVideoModels] = useState<DiscoveredModel[]>([]);
     const [ttsModels, setTtsModels] = useState<DiscoveredModel[]>([]);
+    const [musicModels, setMusicModels] = useState<DiscoveredModel[]>([]);
     const [utilityModels, setUtilityModels] = useState<DiscoveredModel[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -92,6 +95,7 @@ export function useDeApiModels(): UseDeApiModelsResult {
             setImageModels(discovered.length > 0 ? discovered : buildFallbackImageModels());
             setVideoModels(deApiModelRegistry.getVideoModels());
             setTtsModels(deApiModelRegistry.getTtsModels());
+            setMusicModels(deApiModelRegistry.getMusicModels());
             setUtilityModels(deApiModelRegistry.getUtilityModels());
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : 'Failed to load models';
@@ -111,6 +115,7 @@ export function useDeApiModels(): UseDeApiModelsResult {
         imageModels,
         videoModels,
         ttsModels,
+        musicModels,
         utilityModels,
         isLoading,
         error,

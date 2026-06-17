@@ -9,7 +9,7 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { GEMINI_API_KEY, MODELS } from '../ai/apiClient';
 import { generateImageWithDeApi } from '../media/deapiService';
-import { DEAPI_DEFAULTS } from '../media/deapiService/models';
+import { resolveImageModel } from '../media/deapiService/models';
 import { getCharacterSeed } from '../media/imageService';
 import { buildImageStyleGuide, serializeStyleGuideAsText } from '../prompt/imageStyleGuide';
 import { z } from "zod";
@@ -87,6 +87,7 @@ export async function generateCharacterReference(
     description: string,
     sessionId: string,
     style: string = "Cinematic",
+    model?: string,
 ): Promise<string> {
     // Build a structured JSON style guide using the project's visual style
     // so the character reference matches the art direction, while keeping
@@ -106,11 +107,14 @@ export async function generateCharacterReference(
     const negativePrompt = guide.avoid.map(item => `no ${item}`).join(", ");
 
     const seed = getCharacterSeed(charName);
-    log.info(`Generating reference sheet for: ${charName} (DeAPI ${DEAPI_DEFAULTS.IMG2IMG_MODEL}, seed=${seed}, style=${style})`);
+    // Use the project's selected image model so portraits match storyboard
+    // visuals; falls back to the registry default when unset or stale.
+    const resolvedModel = resolveImageModel(model);
+    log.info(`Generating reference sheet for: ${charName} (DeAPI ${resolvedModel}, seed=${seed}, style=${style})`);
 
     return generateImageWithDeApi({
         prompt,
-        model: DEAPI_DEFAULTS.IMG2IMG_MODEL,
+        model: resolvedModel,
         width: 768,
         height: 768,
         guidance: 3.5,
@@ -182,6 +186,7 @@ export async function generateAllCharacterReferences(
     characters: CharacterProfile[],
     sessionId: string,
     style: string = "Cinematic",
+    model?: string,
 ): Promise<CharacterProfile[]> {
     const results: CharacterProfile[] = [];
 
@@ -197,6 +202,7 @@ export async function generateAllCharacterReferences(
                 char.visualDescription ?? '',
                 sessionId,
                 style,
+                model,
             );
 
             results.push({

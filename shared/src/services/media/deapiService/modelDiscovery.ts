@@ -1,7 +1,7 @@
 /**
  * Dynamic Model Discovery for deAPI.
  *
- * Fetches available models from GET /api/v1/client/models at runtime,
+ * Fetches available models from GET /api/v2/models at runtime,
  * caches them with TTL, and provides type-safe lookups.
  *
  * Hardcoded slugs in models.ts serve as fallback when the API is unavailable.
@@ -15,15 +15,19 @@ const log = mediaLogger.child('DeAPI:Discovery');
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-/** All inference types supported by deAPI. */
+/**
+ * All inference types reported by the v2 /models endpoint, plus legacy v1
+ * aliases (aud2video, videos_replace) kept for tolerance of older payloads.
+ */
 export type InferenceType =
   | 'txt2img' | 'img2img'
-  | 'txt2video' | 'img2video' | 'aud2video'
+  | 'txt2video' | 'img2video' | 'audio2video' | 'aud2video'
   | 'txt2audio' | 'predict'
-  | 'img-rmbg' | 'img-upscale'
+  | 'img-rmbg' | 'img-upscale' | 'vid-upscale'
   | 'transcribe' | 'img2txt'
+  | 'video2text' | 'audio2text' | 'video_file2text' | 'audio_file2text'
   | 'txt2music' | 'txt2embedding'
-  | 'videos_replace'
+  | 'video-replace' | 'videos_replace'
   | 'prompt/image' | 'prompt/video' | 'prompt/image2image' | 'prompt/speech';
 
 /** Normalized model data from the deAPI /models endpoint. */
@@ -258,9 +262,9 @@ class DeApiModelRegistry {
     return this.getModelsByType('txt2img', 'img2img');
   }
 
-  /** Get video models (txt2video + img2video + aud2video). */
+  /** Get video models (txt2video + img2video + audio2video). */
   getVideoModels(): DiscoveredModel[] {
-    return this.getModelsByType('txt2video', 'img2video', 'aud2video');
+    return this.getModelsByType('txt2video', 'img2video', 'audio2video', 'aud2video');
   }
 
   /** Get TTS models (txt2audio + predict). */
@@ -268,14 +272,32 @@ class DeApiModelRegistry {
     return this.getModelsByType('txt2audio', 'predict');
   }
 
-  /** Get utility models (img-rmbg, img-upscale, etc.). */
+  /** Get utility models (background removal, upscaling, transcription, OCR). */
   getUtilityModels(): DiscoveredModel[] {
-    return this.getModelsByType('img-rmbg', 'img-upscale', 'transcribe', 'img2txt');
+    return this.getModelsByType(
+      'img-rmbg', 'img-upscale', 'vid-upscale', 'transcribe', 'img2txt',
+      'video2text', 'audio2text', 'video_file2text', 'audio_file2text',
+    );
   }
 
   /** Get music models. */
   getMusicModels(): DiscoveredModel[] {
     return this.getModelsByType('txt2music');
+  }
+
+  /** Get embedding models. */
+  getEmbeddingModels(): DiscoveredModel[] {
+    return this.getModelsByType('txt2embedding');
+  }
+
+  /** Get video upscale models. */
+  getVideoUpscaleModels(): DiscoveredModel[] {
+    return this.getModelsByType('vid-upscale');
+  }
+
+  /** Get video character-replacement models. */
+  getVideoReplaceModels(): DiscoveredModel[] {
+    return this.getModelsByType('video-replace', 'videos_replace');
   }
 
   /** Look up a single model by slug. Returns null if not found. */
