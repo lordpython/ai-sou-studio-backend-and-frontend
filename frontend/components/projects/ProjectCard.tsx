@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { Project, ProjectType } from '@/services/project/projectService';
+import { projectWorkspacePath } from '@/router/projectRoutes';
 
 interface ProjectCardProps {
   project: Project;
@@ -37,6 +38,15 @@ const TYPE_ICONS: Record<ProjectType, typeof Video> = {
   production: Video,
   story: Film,
   visualizer: AudioWaveform,
+  music: Music,
+};
+
+/** i18n key for each project type's short badge label. */
+const TYPE_LABEL_KEY: Record<ProjectType, string> = {
+  production: 'projects.typeVideo',
+  story: 'projects.typeStory',
+  visualizer: 'projects.typeVisualizer',
+  music: 'projects.typeMusic',
 };
 
 const TYPE_GRADIENTS: Record<ProjectType, { from: string; glow: string; accent: string }> = {
@@ -55,12 +65,11 @@ const TYPE_GRADIENTS: Record<ProjectType, { from: string; glow: string; accent: 
     glow: '35, 190, 205',
     accent: 'oklch(0.80 0.16 190)',
   },
-};
-
-const TYPE_SUBPATH: Record<ProjectType, 'video' | 'story' | 'music'> = {
-  production: 'video',
-  story: 'story',
-  visualizer: 'music',
+  music: {
+    from: 'linear-gradient(135deg, oklch(0.45 0.22 320) 0%, oklch(0.25 0.16 350) 100%)',
+    glow: '210, 70, 190',
+    accent: 'oklch(0.80 0.18 330)',
+  },
 };
 
 function formatDate(date: Date): string {
@@ -94,7 +103,7 @@ export function ProjectCard({ project, onDelete, onToggleFavorite, onExport }: P
   const style = TYPE_GRADIENTS[project.type];
 
   const handleOpen = () => {
-    navigate(`/projects/${project.id}/${TYPE_SUBPATH[project.type]}`);
+    navigate(projectWorkspacePath(project.id, project.type));
   };
 
   const handleDelete = (e: React.MouseEvent) => {
@@ -192,7 +201,7 @@ export function ProjectCard({ project, onDelete, onToggleFavorite, onExport }: P
             color: style.accent,
           }}
         >
-          {project.type}
+          {t(TYPE_LABEL_KEY[project.type])}
         </div>
       </div>
 

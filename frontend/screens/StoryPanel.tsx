@@ -373,29 +373,6 @@ export function StoryPanel({
         onRedo={storyHook.redo}
         canUndo={storyHook.canUndo}
         canRedo={storyHook.canRedo}
-        onNextStep={() => {
-          const step = storyHook.state.currentStep;
-          const isLocked = storyHook.state.isLocked;
-
-          if (step === 'idea') {
-            storyHook.generateBreakdown(storyInitialTopic || topic || 'A generic story', 'Drama');
-          } else if (step === 'breakdown') {
-            storyHook.generateScreenplay();
-          } else if (step === 'script') {
-            storyHook.setStep('style');
-          } else if (step === 'style') {
-            storyHook.generateCharacters();
-          } else if (step === 'characters') {
-            if (isLocked) {
-              storyHook.generateShots();
-            } else {
-              log.warn('Story should be locked before generating shots');
-              storyHook.setStep('script');
-            }
-          } else if (step === 'shots') {
-            storyHook.generateVisuals();
-          }
-        }}
         onGenerateShots={storyHook.generateShots}
         onGenerateVisuals={storyHook.generateVisuals}
         stageProgress={storyHook.getStageProgress()}

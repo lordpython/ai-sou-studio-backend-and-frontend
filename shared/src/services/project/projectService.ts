@@ -31,7 +31,7 @@ const log = projectLogger.child('Service');
 // Types
 // ============================================================
 
-export type ProjectType = 'production' | 'story' | 'visualizer';
+export type ProjectType = 'production' | 'story' | 'visualizer' | 'music';
 export type ProjectStatus = 'draft' | 'in_progress' | 'completed' | 'archived';
 
 export interface Project {

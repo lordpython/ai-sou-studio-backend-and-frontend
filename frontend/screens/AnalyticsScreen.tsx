@@ -347,7 +347,7 @@ export default function AnalyticsScreen() {
               <p className="text-sm text-muted-foreground">
                 {t('analytics.emptyState') || 'Start creating videos to see your analytics here'}
               </p>
-              <Button variant="outline" size="sm" onClick={() => navigate('/studio?mode=video')}>
+              <Button variant="outline" size="sm" onClick={() => navigate('/projects/new?type=production')}>
                 {t('analytics.createFirst') || 'Create your first video'}
               </Button>
             </div>

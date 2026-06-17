@@ -43,8 +43,13 @@ export const routes: RouteConfig[] = [
     meta: { requiresAuth: true, preserveState: true },
   },
   {
-    path: '/projects/:projectId/music',
+    path: '/projects/:projectId/visualizer',
     title: 'nav.visualizer',
+    meta: { requiresAuth: true, preserveState: true },
+  },
+  {
+    path: '/projects/:projectId/music',
+    title: 'nav.music',
     meta: { requiresAuth: true, preserveState: true },
   },
   {

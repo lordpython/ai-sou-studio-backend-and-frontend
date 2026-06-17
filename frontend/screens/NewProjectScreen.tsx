@@ -7,15 +7,16 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
   Loader2,
-  MessageSquare,
+  Video,
   BookOpen,
   AudioWaveform,
+  Music,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,7 @@ import {
   createProject,
   type ProjectType,
 } from '@/services/project/projectService';
+import { projectWorkspacePath, isProjectType } from '@/router/projectRoutes';
 import { useAuth } from '@/hooks/useAuth';
 import { useLanguage } from '@/i18n/useLanguage';
 import { uiLogger } from '@/services/infrastructure/logger';
@@ -31,43 +33,50 @@ const log = uiLogger.child('NewProject');
 
 
 // ─── Mode definitions ────────────────────────────────────────────────────────
+// Outcome-based names, shared with the Home screen. Each maps 1:1 to a
+// ProjectType and routes to its workspace via projectWorkspacePath().
 
 type ModeOption = {
   type: ProjectType;
   labelKey: string;
   descKey: string;
-  icon: typeof MessageSquare;
+  icon: typeof Video;
   gradient: string;
   accentColor: string;
-  studioMode?: string;
 };
 
 const MODE_OPTIONS: ModeOption[] = [
   {
     type: 'production',
-    labelKey: 'newProject.chatMode',
-    descKey: 'newProject.chatModeDesc',
-    icon: MessageSquare,
+    labelKey: 'newProject.videoTitle',
+    descKey: 'newProject.videoDesc',
+    icon: Video,
     gradient: 'from-primary/30 via-primary/10 to-transparent',
     accentColor: 'text-primary border-primary/40 hover:border-primary',
-    studioMode: 'video',
   },
   {
     type: 'story',
-    labelKey: 'newProject.storyMode',
-    descKey: 'newProject.storyModeDesc',
+    labelKey: 'newProject.storyTitle',
+    descKey: 'newProject.storyDesc',
     icon: BookOpen,
     gradient: 'from-accent/30 via-accent/10 to-transparent',
     accentColor: 'text-accent border-accent/40 hover:border-accent',
-    studioMode: 'story',
   },
   {
     type: 'visualizer',
-    labelKey: 'newProject.visualizerMode',
-    descKey: 'newProject.visualizerModeDesc',
+    labelKey: 'newProject.visualizerTitle',
+    descKey: 'newProject.visualizerDesc',
     icon: AudioWaveform,
     gradient: 'from-ring/30 via-ring/10 to-transparent',
     accentColor: 'text-ring border-ring/40 hover:border-ring',
+  },
+  {
+    type: 'music',
+    labelKey: 'newProject.musicTitle',
+    descKey: 'newProject.musicDesc',
+    icon: Music,
+    gradient: 'from-fuchsia-500/30 via-fuchsia-500/10 to-transparent',
+    accentColor: 'text-fuchsia-400 border-fuchsia-400/40 hover:border-fuchsia-400',
   },
 ];
 
@@ -91,8 +100,16 @@ const itemVariants = {
 
 export default function NewProjectScreen() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { t, isRTL } = useLanguage();
+
+  // A workflow pre-selected from the Home screen (?type=…). When present we skip
+  // the mode-choosing step: name → create → workspace.
+  const presetTypeRaw = searchParams.get('type');
+  const presetMode = isProjectType(presetTypeRaw)
+    ? MODE_OPTIONS.find((m) => m.type === presetTypeRaw) ?? null
+    : null;
 
   const [step, setStep] = useState<1 | 2>(1);
   const [projectName, setProjectName] = useState('');
@@ -118,11 +135,6 @@ export default function NewProjectScreen() {
 
   // ── Handlers ────────────────────────────────────────────────────────────
 
-  const handleNameNext = () => {
-    if (!projectName.trim()) return;
-    setStep(2);
-  };
-
   const handleModeSelect = async (mode: ModeOption) => {
     setSelectedMode(mode);
     setIsCreating(true);
@@ -135,12 +147,7 @@ export default function NewProjectScreen() {
       });
 
       if (project) {
-        if (mode.type === 'visualizer') {
-          navigate(`/projects/${project.id}/music`);
-        } else {
-          const studioMode = mode.studioMode ?? 'video';
-          navigate(`/projects/${project.id}/${studioMode}`);
-        }
+        navigate(projectWorkspacePath(project.id, mode.type));
       }
     } catch (err) {
       log.error('[NewProjectScreen] Failed to create project:', err);
@@ -148,6 +155,16 @@ export default function NewProjectScreen() {
       setIsCreating(false);
       setSelectedMode(null);
     }
+  };
+
+  const handleNameNext = () => {
+    if (!projectName.trim()) return;
+    // When the workflow was pre-selected from Home, skip the chooser entirely.
+    if (presetMode) {
+      void handleModeSelect(presetMode);
+      return;
+    }
+    setStep(2);
   };
 
   // ── Render ───────────────────────────────────────────────────────────────
@@ -249,11 +266,20 @@ export default function NewProjectScreen() {
               <motion.div variants={itemVariants}>
                 <Button
                   onClick={handleNameNext}
-                  disabled={!projectName.trim()}
+                  disabled={!projectName.trim() || isCreating}
                   className="bg-primary hover:bg-primary/90 text-primary-foreground px-8 h-11 gap-2"
                 >
-                  {t('newProject.continue')}
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  {isCreating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      {t('newProject.creating') || 'Creating…'}
+                    </>
+                  ) : (
+                    <>
+                      {t('newProject.continue')}
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </>
+                  )}
                 </Button>
               </motion.div>
             </motion.div>

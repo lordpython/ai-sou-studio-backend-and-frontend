@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getProductionSessionSnapshot: vi.fn(),
   hydrateProductionSessionSnapshot: vi.fn(),
   subscribeToProductionRun: vi.fn(),
+  waitForProductionCompletion: vi.fn(),
   generateAndSaveQualityReport: vi.fn(() => ({ overallScore: 92 })),
 }));
 
@@ -21,6 +22,7 @@ vi.mock('@/services/ai/production/productionApi', () => ({
   getProductionSessionSnapshot: mocks.getProductionSessionSnapshot,
   hydrateProductionSessionSnapshot: mocks.hydrateProductionSessionSnapshot,
   subscribeToProductionRun: mocks.subscribeToProductionRun,
+  waitForProductionCompletion: mocks.waitForProductionCompletion,
 }));
 
 vi.mock('./useVideoQuality', () => ({
@@ -109,16 +111,16 @@ describe('useVideoProductionRefactored', () => {
     });
     mocks.getProductionSessionSnapshot.mockResolvedValue(snapshot);
     mocks.hydrateProductionSessionSnapshot.mockResolvedValue(hydratedState);
-    mocks.subscribeToProductionRun.mockImplementation((_runId, onEvent) => {
-      queueMicrotask(() => {
-        onEvent({
+    mocks.waitForProductionCompletion.mockImplementation(
+      async (_runId: string, _sessionId: string, onEvent?: (event: unknown) => void) => {
+        onEvent?.({
           stage: 'content_planning',
           message: 'Planning scenes',
           progress: 40,
           isComplete: false,
           sessionId: snapshot.sessionId,
         });
-        onEvent({
+        onEvent?.({
           stage: 'complete',
           message: 'Production complete',
           progress: 100,
@@ -126,10 +128,9 @@ describe('useVideoProductionRefactored', () => {
           success: true,
           sessionId: snapshot.sessionId,
         });
-      });
-
-      return vi.fn();
-    });
+        return snapshot;
+      }
+    );
 
     const { result } = renderHook(() => useVideoProductionRefactored());
 

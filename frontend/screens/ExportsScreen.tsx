@@ -301,7 +301,7 @@ export default function ExportsScreen() {
                   : (t('exports.empty') || 'No exports yet. Create a video and export it!')}
               </p>
               {!search && (
-                <Button variant="outline" size="sm" onClick={() => navigate('/studio?mode=video')}>
+                <Button variant="outline" size="sm" onClick={() => navigate('/projects/new?type=production')}>
                   {t('exports.createVideo') || 'Create a video'}
                 </Button>
               )}

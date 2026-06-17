@@ -3,9 +3,9 @@
  *
  * Thin shell that handles URL parsing, mode routing, shared state/hooks,
  * and Suspense wrapping. Mode-specific UI is delegated to lazy-loaded panels:
- *   - VideoProductionPanel (chat/video mode)
+ *   - VideoProductionPanel (video / chat mode)
  *   - StoryPanel (story mode)
- *   - MusicPanel (editor mode)
+ *   - TimelineEditorPanel (timeline editor mode)
  *
  * Heavy hooks (useVideoProductionRefactored, studioAgent, useStoryGeneration,
  * useFormatPipeline) have been moved into their respective panels so they are
@@ -53,8 +53,8 @@ const VideoProductionPanel = React.lazy(() =>
 const StoryPanel = React.lazy(() =>
   import('./StoryPanel').then((m) => ({ default: m.StoryPanel }))
 );
-const MusicPanel = React.lazy(() =>
-  import('./MusicPanel').then((m) => ({ default: m.MusicPanel }))
+const TimelineEditorPanel = React.lazy(() =>
+  import('./TimelineEditorPanel').then((m) => ({ default: m.TimelineEditorPanel }))
 );
 
 // ============================================================
@@ -136,21 +136,15 @@ export default function StudioScreen() {
     showTimeline, setShowTimeline,
   } = useModalState();
 
-  // View mode toggle
-  const [viewMode, setViewMode] = useState<'simple' | 'advanced'>('simple');
+  // Which workspace is showing. The authoring surface (chat for video projects,
+  // story for story projects) is fixed by the project's type/route; 'editor' is
+  // the shared timeline post-production view reachable from story.
   const [studioMode, setStudioMode] = useState<'chat' | 'story' | 'editor'>(
     params.mode === 'story' ? 'story' : 'chat'
   );
 
-  // Navigate helper: changing mode updates the URL so it stays the source of truth.
-  const setMode = useCallback((next: 'chat' | 'story' | 'editor') => {
-    setStudioMode(next);
-    if (next === 'editor') return; // editor is a sub-view, doesn't map to URL mode
-    const urlMode = next === 'story' ? 'story' : 'video';
-    if (params.projectId) {
-      navigate(`/projects/${params.projectId}/${urlMode}`, { replace: true });
-    }
-  }, [navigate, params.projectId]);
+  // The project's native authoring surface, derived from its route.
+  const nativeMode: 'chat' | 'story' = params.mode === 'story' ? 'story' : 'chat';
 
   // Story initial topic (shared between shell and StoryPanel)
   const [storyInitialTopic, setStoryInitialTopic] = useState(params.mode === 'story' ? (params.topic || '') : '');
@@ -228,78 +222,49 @@ export default function StudioScreen() {
 
   // ── Header actions ──
   const headerActions = (
-    <div className="flex items-center gap-2" role="toolbar" aria-label="Studio actions">
-      {/* Mode Toggle Selection */}
-      <div className="flex items-center bg-secondary border border-border rounded-lg p-0.5 me-4" role="toolbar" aria-label={t('studio.modeToggle')}>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setMode('chat')}
-          className={cn(
-            "h-9 px-3 text-xs uppercase font-bold transition-all",
-            studioMode === 'chat' ? "bg-primary text-primary-foreground shadow-lg" : "text-muted-foreground hover:text-foreground"
-          )}
-          aria-pressed={studioMode === 'chat'}
+    <div className="flex items-center gap-2" role="toolbar" aria-label={t('studio.actions') || 'Studio actions'}>
+      {/* Workspace switcher — story projects flip between authoring and the
+          timeline editor. Video projects use the contextual buttons below
+          (Edit / Timeline / Export) and so don't need a switcher. */}
+      {nativeMode === 'story' && (
+        <div
+          className="flex items-center bg-secondary border border-border rounded-lg p-0.5 me-2"
+          role="tablist"
+          aria-label={t('studio.modeToggle')}
         >
-          {t('studio.chatMode')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setMode('story')}
-          className={cn(
-            "h-9 px-3 text-xs uppercase font-bold transition-all",
-            studioMode === 'story' ? "bg-primary text-primary-foreground shadow-lg" : "text-muted-foreground hover:text-foreground"
-          )}
-          aria-pressed={studioMode === 'story'}
-        >
-          {t('studio.storyMode')}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => panelOpenInEditorRef.current?.()}
-          disabled={!canOpenEditor}
-          className={cn(
-            "h-9 px-3 text-xs uppercase font-bold transition-all",
-            studioMode === 'editor'
-              ? "bg-primary text-primary-foreground shadow-lg"
-              : "text-muted-foreground hover:text-foreground",
-            !canOpenEditor && "opacity-50 cursor-not-allowed hover:text-muted-foreground"
-          )}
-          aria-pressed={studioMode === 'editor'}
-        >
-          {t('studio.editor')}
-        </Button>
-      </div>
-
-      {/* Simple/Advanced toggle */}
-      <div className="flex items-center gap-1 bg-secondary rounded-lg p-1" role="group" aria-label="View mode">
-        <button
-          onClick={() => setViewMode('simple')}
-          className={cn(
-            'px-3 py-1.5 text-xs font-medium rounded-md transition-all',
-            viewMode === 'simple'
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-          aria-pressed={viewMode === 'simple'}
-        >
-          {t('studio.simpleMode')}
-        </button>
-        <button
-          onClick={() => setViewMode('advanced')}
-          className={cn(
-            'px-3 py-1.5 text-xs font-medium rounded-md transition-all',
-            viewMode === 'advanced'
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-          aria-pressed={viewMode === 'advanced'}
-        >
-          {t('studio.advancedMode')}
-        </button>
-      </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            role="tab"
+            onClick={() => setStudioMode('story')}
+            className={cn(
+              "h-9 px-3 text-xs uppercase font-bold transition-all",
+              studioMode !== 'editor' ? "bg-primary text-primary-foreground shadow-lg" : "text-muted-foreground hover:text-foreground"
+            )}
+            aria-selected={studioMode !== 'editor'}
+          >
+            {t('studio.storyMode')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            role="tab"
+            onClick={() => panelOpenInEditorRef.current?.()}
+            disabled={!canOpenEditor}
+            title={!canOpenEditor ? (t('studio.timelineEditorLocked') || undefined) : undefined}
+            className={cn(
+              "h-9 px-3 text-xs uppercase font-bold transition-all",
+              studioMode === 'editor'
+                ? "bg-primary text-primary-foreground shadow-lg"
+                : "text-muted-foreground hover:text-foreground",
+              !canOpenEditor && "opacity-50 cursor-not-allowed hover:text-muted-foreground"
+            )}
+            aria-selected={studioMode === 'editor'}
+          >
+            {t('studio.timelineEditor')}
+          </Button>
+        </div>
+      )}
 
       {/* Action buttons */}
       {(storeMessages.length > 1 || contentPlan) && (
@@ -413,7 +378,7 @@ export default function StudioScreen() {
       onBack={() => navigate('/')}
       headerActions={headerActions}
       contentClassName={cn("py-8", studioMode === 'story' && "p-0 h-full")}
-      maxWidth={studioMode === 'story' || viewMode === 'advanced' ? 'full' : '3xl'}
+      maxWidth={studioMode === 'story' || studioMode === 'editor' ? 'full' : '3xl'}
       footer={
         studioMode === 'chat' ? (
           <ChatInput
@@ -446,7 +411,7 @@ export default function StudioScreen() {
             transition={{ duration: 0.2, ease: 'easeOut' }}
             className="h-full"
           >
-            <MusicPanel className="h-full" />
+            <TimelineEditorPanel className="h-full" />
           </motion.div>
         ) : studioMode === 'story' ? (
           <motion.div

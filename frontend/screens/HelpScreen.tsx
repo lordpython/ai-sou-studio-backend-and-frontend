@@ -93,9 +93,9 @@ export default function HelpScreen() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
-              { to: '/studio?mode=video', icon: <Video className="w-4 h-4" />, label: t('help.videoStudio'), description: t('help.videoStudioDesc') },
-              { to: '/studio?mode=story', icon: <BookOpen className="w-4 h-4" />, label: t('help.storyMode'), description: t('help.storyModeDesc') },
-              { to: '/studio?mode=music', icon: <Music className="w-4 h-4" />, label: t('help.musicMode'), description: t('help.musicModeDesc') },
+              { to: '/projects/new?type=production', icon: <Video className="w-4 h-4" />, label: t('help.videoStudio'), description: t('help.videoStudioDesc') },
+              { to: '/projects/new?type=story', icon: <BookOpen className="w-4 h-4" />, label: t('help.storyMode'), description: t('help.storyModeDesc') },
+              { to: '/projects/new?type=music', icon: <Music className="w-4 h-4" />, label: t('help.musicMode'), description: t('help.musicModeDesc') },
             ].map((link, i) => (
               <BlurFade key={link.to} delay={0.18 + i * 0.06}>
                 <QuickLink {...link} />

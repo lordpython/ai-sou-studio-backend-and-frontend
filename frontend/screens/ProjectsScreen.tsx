@@ -439,9 +439,10 @@ export default function ProjectsScreen() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">{t('projects.allTypes') || 'All types'}</SelectItem>
-                      <SelectItem value="production">{t('projects.video') || 'Video'}</SelectItem>
-                      <SelectItem value="story">{t('projects.story') || 'Story'}</SelectItem>
-                      <SelectItem value="visualizer">{t('nav.visualizer') || 'Visualizer'}</SelectItem>
+                      <SelectItem value="production">{t('projects.typeVideo') || 'Video'}</SelectItem>
+                      <SelectItem value="story">{t('projects.typeStory') || 'Story'}</SelectItem>
+                      <SelectItem value="visualizer">{t('projects.typeVisualizer') || 'Visualizer'}</SelectItem>
+                      <SelectItem value="music">{t('projects.typeMusic') || 'Music'}</SelectItem>
                     </SelectContent>
                   </Select>
 

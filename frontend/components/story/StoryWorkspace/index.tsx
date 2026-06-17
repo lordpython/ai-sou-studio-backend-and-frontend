@@ -34,6 +34,7 @@ import { ReferenceDocumentUpload } from '@/components/import-export/ReferenceDoc
 import { formatRegistry } from '@/services/pipelines/formatRegistry';
 import type { UseFormatPipelineReturn } from '@/hooks/useFormatPipeline';
 import type { TTSProvider, DeApiTtsModel } from '@/services/media/narratorService';
+import { resolveImageModel, resolveTtsModel } from '@/services/media/deapiService/models';
 
 interface StageProgress {
     totalScenes: number;
@@ -45,7 +46,6 @@ interface StageProgress {
 
 interface StoryWorkspaceProps {
     storyState: StoryState;
-    onNextStep: () => void;
     onGenerateIdea?: (topic: string, genre: string) => void;
     initialTopic?: string;
     onExportScript?: () => void;
@@ -133,7 +133,6 @@ function deriveFocalLength(shotType: string): string {
 
 export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
     storyState,
-    onNextStep,
     onGenerateIdea,
     initialTopic,
     onExportScript,
@@ -189,7 +188,7 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
 
     const getHighLevelStep = (step: StoryStep): MainStep => {
         if (step === 'idea') return 'idea';
-        if (['breakdown', 'script', 'characters'].includes(step)) return 'breakdown';
+        if (['breakdown', 'script', 'style', 'characters'].includes(step)) return 'breakdown';
         return 'storyboard';
     };
 
@@ -289,18 +288,23 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
         { id: 'storyboard', label: t('story.storyboard'), number: '3' },
     ];
 
+    // Buttons act on the visible subTab directly — tab clicks only move subTab,
+    // so it can diverge from storyState.currentStep (e.g. restored sessions),
+    // which made currentStep-based dispatch misfire.
     const handleProceed = () => {
         if (subTab === 'script' && !storyState.isLocked) {
             setShowLockDialog(true);
         } else {
-            onNextStep();
+            handleTabNavigation('style');
         }
     };
 
     const handleTabNavigation = (tabId: StoryStep) => {
         if (tabId === 'script' && !storyState.script && !isProcessing) {
             onGenerateScreenplay?.();
-        } else if (tabId === 'characters' && storyState.characters.length === 0 && !isProcessing) {
+        } else if (tabId === 'characters' && storyState.characters.length === 0 && storyState.visualStyle && !isProcessing) {
+            // Only auto-generate once a visual style is chosen — portraits are
+            // rendered in that style, and the style step precedes cast.
             onGenerateCharacters?.();
         }
         setSubTab(tabId);
@@ -310,8 +314,8 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
     const isStoryboardProcessing = isProcessing && activeMainTab === 'storyboard' && (!storyState.shots || storyState.shots.length === 0);
 
     const getStepCompletionStatus = (stepId: StoryStep): 'completed' | 'active' | 'pending' | 'processing' => {
-        const storyboardOrder: StoryStep[] = ['shots', 'style', 'storyboard', 'narration', 'animation', 'export'];
-        const breakdownOrder: StoryStep[] = ['breakdown', 'script', 'characters'];
+        const storyboardOrder: StoryStep[] = ['shots', 'storyboard', 'narration', 'animation', 'export'];
+        const breakdownOrder: StoryStep[] = ['breakdown', 'script', 'style', 'characters'];
         const currentOrder = activeMainTab === 'storyboard' ? storyboardOrder : breakdownOrder;
         const currentIndex = currentOrder.indexOf(subTab);
         const stepIndex = currentOrder.indexOf(stepId);
@@ -321,7 +325,6 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
         if (activeMainTab === 'storyboard') {
             switch (stepId) {
                 case 'shots': return (storyState.shots?.length ?? 0) > 0 ? 'completed' : stepIndex < currentIndex ? 'completed' : 'pending';
-                case 'style': return storyState.visualStyle ? 'completed' : stepIndex < currentIndex ? 'completed' : 'pending';
                 case 'storyboard': return (storyState.scenesWithVisuals?.length ?? 0) > 0 ? 'completed' : stepIndex < currentIndex ? 'completed' : 'pending';
                 case 'narration': return (storyState.narrationSegments?.length ?? 0) > 0 ? 'completed' : stepIndex < currentIndex ? 'completed' : 'pending';
                 case 'animation': return (storyState.animatedShots?.length ?? 0) > 0 ? 'completed' : stepIndex < currentIndex ? 'completed' : 'pending';
@@ -331,6 +334,7 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
             switch (stepId) {
                 case 'breakdown': return storyState.breakdown.length > 0 ? 'completed' : 'pending';
                 case 'script': return storyState.script ? 'completed' : stepIndex < currentIndex ? 'completed' : 'pending';
+                case 'style': return storyState.visualStyle ? 'completed' : stepIndex < currentIndex ? 'completed' : 'pending';
                 case 'characters': return storyState.characters.length > 0 ? 'completed' : 'pending';
             }
         }
@@ -695,6 +699,7 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
             const breakdownTabs: { id: StoryStep; label: string }[] = [
                 { id: 'breakdown', label: t('story.sceneBreakdown') },
                 { id: 'script', label: t('story.script') },
+                { id: 'style', label: t('story.visualStyle') },
                 { id: 'characters', label: t('story.cast') },
             ];
 
@@ -727,6 +732,26 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                                     <ScriptView script={storyState.script} />
                                 </motion.div>
                             )}
+                            {subTab === 'style' && (
+                                <motion.div key="style" {...quickFade}>
+                                    <StyleSelector
+                                        selectedStyle={(storyState.visualStyle || 'CINEMATIC') as VisualStyleKey}
+                                        onSelectStyle={(style) => onUpdateVisualStyle?.(style)}
+                                        aspectRatio={(storyState.aspectRatio || '16:9') as AspectRatioId}
+                                        onSelectAspectRatio={(ratio) => onUpdateAspectRatio?.(ratio)}
+                                        imageProvider={storyState.imageProvider || 'gemini'}
+                                        onSelectImageProvider={onUpdateImageProvider}
+                                        deapiImageModel={resolveImageModel(storyState.deapiImageModel)}
+                                        onSelectDeapiImageModel={onUpdateDeapiImageModel}
+                                        applyStyleConsistency={storyState.applyStyleConsistency}
+                                        onToggleStyleConsistency={onUpdateStyleConsistency}
+                                        animateWithBgRemoval={storyState.animateWithBgRemoval}
+                                        onToggleBgRemoval={onUpdateBgRemoval}
+                                        targetDurationSeconds={storyState.targetDurationSeconds ?? 60}
+                                        onSelectTargetDuration={onUpdateTargetDuration}
+                                    />
+                                </motion.div>
+                            )}
                             {subTab === 'characters' && (
                                 <motion.div key="characters" {...quickFade}>
                                     <CharacterView
@@ -738,6 +763,10 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                                         onEdit={onEditCharacter}
                                         onDelete={onDeleteCharacter}
                                         onGenerateImage={onGenerateCharacterImage}
+                                        onGenerateCast={() => {
+                                            if (!storyState.visualStyle) onUpdateVisualStyle?.('CINEMATIC');
+                                            onGenerateCharacters?.();
+                                        }}
                                     />
                                 </motion.div>
                             )}
@@ -758,7 +787,6 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
 
             const storyboardTabs: { id: StoryStep; label: string }[] = [
                 { id: 'shots', label: t('story.shotList') },
-                { id: 'style', label: t('story.visualStyle') },
                 { id: 'storyboard', label: t('story.storyboard') },
                 { id: 'narration', label: t('story.narration') },
                 { id: 'animation', label: t('story.animation') },
@@ -926,26 +954,6 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                                     </div>
                                 </motion.div>
                             )}
-                            {subTab === 'style' && (
-                                <motion.div key="style" {...quickFade}>
-                                    <StyleSelector
-                                        selectedStyle={(storyState.visualStyle || 'CINEMATIC') as VisualStyleKey}
-                                        onSelectStyle={(style) => onUpdateVisualStyle?.(style)}
-                                        aspectRatio={(storyState.aspectRatio || '16:9') as AspectRatioId}
-                                        onSelectAspectRatio={(ratio) => onUpdateAspectRatio?.(ratio)}
-                                        imageProvider={storyState.imageProvider || 'gemini'}
-                                        onSelectImageProvider={onUpdateImageProvider}
-                                        deapiImageModel={storyState.deapiImageModel as import('@/services/media/deapiService/models').DeApiImageModel | undefined}
-                                        onSelectDeapiImageModel={onUpdateDeapiImageModel}
-                                        applyStyleConsistency={storyState.applyStyleConsistency}
-                                        onToggleStyleConsistency={onUpdateStyleConsistency}
-                                        animateWithBgRemoval={storyState.animateWithBgRemoval}
-                                        onToggleBgRemoval={onUpdateBgRemoval}
-                                        targetDurationSeconds={storyState.targetDurationSeconds ?? 60}
-                                        onSelectTargetDuration={onUpdateTargetDuration}
-                                    />
-                                </motion.div>
-                            )}
                             {subTab === 'storyboard' && (
                                 <motion.div key="storyboard-view" {...quickFade} className="h-full">
                                     <StoryboardView
@@ -992,7 +1000,7 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                                             <TTSEngineSelector
                                                 onSelect={onUpdateTtsSettings}
                                                 defaultProvider={storyState.ttsProvider || 'gemini'}
-                                                defaultModel={storyState.ttsModel as DeApiTtsModel | undefined}
+                                                defaultModel={resolveTtsModel(storyState.ttsModel)}
                                             />
                                         </div>
                                     )}
@@ -1329,35 +1337,63 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                                 className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 transition-all duration-200"
                             >
                                 {!storyState.isLocked && <Lock className="w-3 h-3" />}
-                                {storyState.isLocked ? t('story.continueToCast') : t('story.lockScript')}
+                                {storyState.isLocked ? t('story.selectStyle') : t('story.lockScript')}
                             </button>
                         </div>
                     )}
+                    {activeMainTab === 'breakdown' && subTab === 'style' && (
+                        <button
+                            onClick={() => {
+                                // StyleSelector displays CINEMATIC as the default but never
+                                // commits it to state — persist the visible choice so the
+                                // cast and storyboard steps use what the user saw.
+                                if (!storyState.visualStyle) onUpdateVisualStyle?.('CINEMATIC');
+                                if (storyState.characters.length > 0) {
+                                    setSubTab('characters');
+                                } else {
+                                    onGenerateCharacters?.();
+                                }
+                            }}
+                            disabled={isProcessing}
+                            className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 disabled:opacity-40 transition-all duration-200"
+                        >
+                            {t('story.continueToCast')}
+                        </button>
+                    )}
                     {activeMainTab === 'breakdown' && subTab === 'characters' && (
                         <button
-                            onClick={onNextStep}
-                            className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 transition-all duration-200"
+                            onClick={() => {
+                                if ((storyState.shots?.length ?? 0) > 0) {
+                                    setActiveMainTab('storyboard');
+                                    setSubTab('shots');
+                                } else if (!storyState.isLocked) {
+                                    setShowLockDialog(true);
+                                } else {
+                                    onGenerateShots?.();
+                                }
+                            }}
+                            disabled={isProcessing}
+                            className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 disabled:opacity-40 transition-all duration-200"
                         >
                             {t('story.createShotList')}
                         </button>
                     )}
                     {activeMainTab === 'storyboard' && subTab === 'shots' && (
                         <button
-                            onClick={() => setSubTab('style')}
-                            className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 transition-all duration-200"
-                        >
-                            {t('story.selectStyle')}
-                        </button>
-                    )}
-                    {activeMainTab === 'storyboard' && subTab === 'style' && (
-                        <button
-                            onClick={onNextStep}
-                            className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 transition-all duration-200"
+                            onClick={() => {
+                                if ((storyState.scenesWithVisuals?.length ?? 0) > 0) {
+                                    setSubTab('storyboard');
+                                } else {
+                                    onGenerateVisuals?.();
+                                }
+                            }}
+                            disabled={isProcessing}
+                            className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 disabled:opacity-40 transition-all duration-200"
                         >
                             {t('story.generateStoryboard')}
                         </button>
                     )}
-                    {activeMainTab === 'storyboard' && subTab === 'storyboard' && storyState.scenesWithVisuals?.length && (
+                    {activeMainTab === 'storyboard' && subTab === 'storyboard' && (storyState.scenesWithVisuals?.length ?? 0) > 0 && (
                         <button
                             onClick={() => setSubTab('narration')}
                             className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 transition-all duration-200"
@@ -1366,7 +1402,7 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                             {t('story.addNarration')}
                         </button>
                     )}
-                    {activeMainTab === 'storyboard' && subTab === 'narration' && storyState.narrationSegments?.length && (
+                    {activeMainTab === 'storyboard' && subTab === 'narration' && (storyState.narrationSegments?.length ?? 0) > 0 && (
                         <button
                             onClick={() => setSubTab('animation')}
                             className="flex items-center gap-2 px-4 py-1.5 rounded-sm font-sans text-[12px] font-medium bg-white text-black hover:bg-zinc-200 transition-all duration-200"

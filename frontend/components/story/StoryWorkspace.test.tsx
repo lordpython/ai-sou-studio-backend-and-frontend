@@ -43,7 +43,6 @@ describe('StoryWorkspace', () => {
           characters: [],
           shotlist: [],
         }}
-        onNextStep={vi.fn()}
         isProcessing={false}
         progress={{ message: '', percent: 0 }}
         onContinueFromFormatPipeline={onContinueFromFormatPipeline}

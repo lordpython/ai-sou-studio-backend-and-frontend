@@ -38,11 +38,10 @@ import {
     DEAPI_TTS_MODELS,
     type NarratorConfig,
     type TTSProvider,
-    type DeApiTtsModel,
 } from '@/services/media/narratorService';
 import { generateVideoFromPrompt } from '@/services/media/videoService';
-import { animateImageWithDeApi, generateVideoWithDeApi, isDeApiConfigured, generateImageWithAspectRatio, generateImageBatch, applyStyleConsistency, DeApiPayloadError, DeApiRateLimitError, RateBudgetExceededError, type DeApiImageModel } from '@/services/media/deapiService';
-import { DEAPI_DEFAULTS } from '@/services/media/deapiService/models';
+import { animateImageWithDeApi, generateVideoWithDeApi, isDeApiConfigured, generateImageWithAspectRatio, generateImageBatch, applyStyleConsistency, DeApiPayloadError, DeApiRateLimitError, RateBudgetExceededError, DEAPI_VIDEO_FPS, DEAPI_MAX_CLIP_SECONDS, DEAPI_MOTION_FRAMES, clampDeApiFrames } from '@/services/media/deapiService';
+import { resolveImageModel, resolveTtsModel } from '@/services/media/deapiService/models';
 import { exportVideoWithFFmpeg } from '@/services/ffmpeg/exporters';
 import { generateCharacterReference, enrichCharactersWithCoreAnchors } from '@/services/media/characterService';
 import { cloudAutosave } from '@/services/cloud/cloudStorageService';
@@ -74,8 +73,6 @@ import { enhanceVideoPrompt } from '@/services/media/deapiPromptService';
 
 import {
     generateNegativePromptsForStyle,
-    MOTION_CONFIGS,
-    type MotionStrength,
     selectMotionStrength,
     buildAnimationPrompt,
     STORAGE_KEY,
@@ -496,10 +493,6 @@ export function useStoryGeneration(projectId?: string | null) {
      */
     const generateCharacters = useCallback(async () => {
         if (!sessionId) return;
-        if (!state.visualStyle) {
-            setError('Please select a visual style before generating characters');
-            return;
-        }
         startAsyncWork('Extracting and visualizing characters...', 60);
 
         try {
@@ -535,7 +528,7 @@ export function useStoryGeneration(projectId?: string | null) {
         } finally {
             setIsProcessing(false);
         }
-    }, [sessionId]);
+    }, [sessionId, state.visualStyle]);
 
     /**
      * Generate (or regenerate) a single character's reference image via DeAPI.
@@ -549,11 +542,6 @@ export function useStoryGeneration(projectId?: string | null) {
             return;
         }
 
-        if (!state.visualStyle) {
-            setError('Please select a visual style before generating character portraits');
-            return;
-        }
-
         startAsyncWork(`Generating portrait for ${char.name}...`, 50);
 
         try {
@@ -562,6 +550,7 @@ export function useStoryGeneration(projectId?: string | null) {
                 char.visualDescription ?? '',
                 sessionId,
                 state.visualStyle || 'Cinematic',
+                state.deapiImageModel,
             );
 
             setState((prev: StoryState) => ({
@@ -579,7 +568,7 @@ export function useStoryGeneration(projectId?: string | null) {
         } finally {
             setIsProcessing(false);
         }
-    }, [sessionId, state.characters]);
+    }, [sessionId, state.characters, state.visualStyle, state.deapiImageModel]);
 
     /**
      * Step 4: Generate Shotlist
@@ -1067,7 +1056,7 @@ export function useStoryGeneration(projectId?: string | null) {
                     const firstResult = await generateImageWithAspectRatio(
                         buildShotPrompt(firstShot),
                         (state.aspectRatio || '16:9') as '16:9' | '9:16' | '1:1',
-                        (state.deapiImageModel || DEAPI_DEFAULTS.IMG2IMG_MODEL) as DeApiImageModel,
+                        resolveImageModel(state.deapiImageModel),
                         undefined, // negativePrompt — style guide handles avoid
                     );
                     await processShotResult(firstShot, firstResult);
@@ -1096,7 +1085,7 @@ export function useStoryGeneration(projectId?: string | null) {
                         id: shot.id,
                         prompt: buildShotPrompt(shot), // Now includes extractedStyleOverride
                         aspectRatio: (state.aspectRatio || '16:9') as '16:9' | '9:16' | '1:1',
-                        model: (state.deapiImageModel || DEAPI_DEFAULTS.IMG2IMG_MODEL) as DeApiImageModel,
+                        model: resolveImageModel(state.deapiImageModel),
                         seed: getShotSeed(shot),
                     }));
 
@@ -1291,7 +1280,7 @@ export function useStoryGeneration(projectId?: string | null) {
                 imageUrl = await generateImageWithAspectRatio(
                     guidePrompt,
                     (state.aspectRatio || '16:9') as '16:9' | '9:16' | '1:1',
-                    (state.deapiImageModel || DEAPI_DEFAULTS.IMG2IMG_MODEL) as DeApiImageModel,
+                    resolveImageModel(state.deapiImageModel),
                     negativePrompt,
                 );
             } else {
@@ -1435,7 +1424,7 @@ export function useStoryGeneration(projectId?: string | null) {
                 videoPurpose: 'storytelling',
                 ...(isArabic ? { language: 'ar' as const } : {}),
                 provider: state.ttsProvider || (isArabic ? 'deapi_qwen' : 'gemini'),
-                ...(state.ttsModel && { deapiModel: state.ttsModel as DeApiTtsModel }),
+                ...(state.ttsModel && { deapiModel: resolveTtsModel(state.ttsModel) }),
             };
 
             // Resume logic: identify shots already narrated
@@ -1612,6 +1601,9 @@ export function useStoryGeneration(projectId?: string | null) {
             }
 
             let consecutiveFailures = 0;
+            let successCount = 0;
+            let failedCount = 0;
+            let batchAbortMessage: string | null = null;
             const completedShotIds = new Set<string>();
 
             for (let i = 0; i < shotsToAnimate.length; i++) {
@@ -1661,7 +1653,6 @@ export function useStoryGeneration(projectId?: string | null) {
 
                     // Auto-select motion strength based on shot type (Issue 4)
                     const motionStrength = selectMotionStrength(shotType, movement);
-                    const motionConfig = MOTION_CONFIGS[motionStrength];
 
                     // Build camera-focused animation prompt. Enhancement via DeAPI
                     // /prompt/video is deferred until after the reference image is
@@ -1735,13 +1726,16 @@ export function useStoryGeneration(projectId?: string | null) {
                         } else {
                             // Fallback to txt2video only if image conversion failed
                             const targetDur = shotTargetDurations.get(shot.id);
-                            const txt2vidFrames = targetDur
-                                ? Math.round(targetDur * 24)
-                                : motionConfig.frames;
+                            const txt2vidFrames = clampDeApiFrames(
+                                targetDur
+                                    ? targetDur * DEAPI_VIDEO_FPS
+                                    : DEAPI_MOTION_FRAMES[motionStrength]
+                            );
                             videoUrl = await generateVideoWithDeApi(
                                 {
                                     prompt: animationPrompt,
                                     frames: txt2vidFrames,
+                                    fps: DEAPI_VIDEO_FPS,
                                 },
                                 deapiAspectRatio,
                                 sessionId || undefined,
@@ -1772,8 +1766,14 @@ export function useStoryGeneration(projectId?: string | null) {
                         }
                     }
 
-                    // Store with target duration from narration (Issue 6)
-                    const targetDuration = shotTargetDurations.get(shot.id) ?? motionConfig.frames / 30;
+                    // Store with target duration from narration (Issue 6). DeAPI clips
+                    // are hard-capped at ~10s, so record the achievable duration —
+                    // not the requested one — to keep timeline math honest.
+                    const requestedDuration = shotTargetDurations.get(shot.id)
+                        ?? DEAPI_MOTION_FRAMES[motionStrength] / DEAPI_VIDEO_FPS;
+                    const targetDuration = useDeApi
+                        ? Math.min(requestedDuration, DEAPI_MAX_CLIP_SECONDS)
+                        : requestedDuration;
                     const animatedShot = {
                         shotId: shot.id,
                         videoUrl,
@@ -1785,21 +1785,34 @@ export function useStoryGeneration(projectId?: string | null) {
                     // Accumulate completed shot ID for batch cleanup (Fix #4)
                     completedShotIds.add(shot.id);
                     consecutiveFailures = 0;
+                    successCount++;
                 } catch (err) {
                     log.error(`Failed to animate shot ${shot.id}:`, err);
                     // Accumulate failed shot ID for batch cleanup (Fix #4)
                     completedShotIds.add(shot.id);
+                    failedCount++;
 
                     // Trip the circuit breaker immediately on budget exhaustion — further
                     // requests would only burn time queueing for the same hourly slot.
                     if (err instanceof RateBudgetExceededError) {
                         log.error('DeAPI hourly budget exhausted, aborting animation batch');
+                        batchAbortMessage = 'DeAPI hourly budget exhausted — animation stopped. Try again later.';
+                        break;
+                    }
+
+                    // fetch() rejects with TypeError when the server is unreachable
+                    // (connection refused) — every remaining shot would fail the same
+                    // way, so abort immediately instead of burning retries.
+                    if (err instanceof TypeError) {
+                        log.error('API server unreachable, aborting animation batch');
+                        batchAbortMessage = 'Cannot reach the API server — animation stopped. Make sure the dev server is running (npm run dev:all), then retry.';
                         break;
                     }
 
                     consecutiveFailures++;
                     if (consecutiveFailures >= ANIMATION_CIRCUIT_BREAKER_THRESHOLD) {
                         log.error('Circuit breaker triggered, aborting animation batch');
+                        batchAbortMessage = `Animation stopped after ${consecutiveFailures} consecutive failures. Check your DeAPI configuration and retry.`;
                         break;
                     }
                 }
@@ -1828,7 +1841,19 @@ export function useStoryGeneration(projectId?: string | null) {
                 currentStep: 'animation',
             });
 
-            setProgress({ message: 'Animation complete!', percent: 100 });
+            // Report failures honestly — a tripped circuit breaker is not "complete".
+            if (batchAbortMessage) {
+                const progressNote = successCount > 0
+                    ? ` ${successCount}/${shotsToAnimate.length} shots were animated before stopping.`
+                    : '';
+                setError(batchAbortMessage + progressNote);
+                setProgress({ message: 'Animation stopped early', percent: 100 });
+            } else if (failedCount > 0) {
+                setError(`${failedCount} of ${shotsToAnimate.length} shots failed to animate. You can retry them individually.`);
+                setProgress({ message: 'Animation finished with errors', percent: 100 });
+            } else {
+                setProgress({ message: 'Animation complete!', percent: 100 });
+            }
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {

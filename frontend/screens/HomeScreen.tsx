@@ -2,16 +2,32 @@ import React, { useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { BlurFade } from '@/components/motion-primitives/blur-fade';
-import { Video, Music, AudioWaveform, ArrowRight, Sparkles } from 'lucide-react';
+import { Video, Music, AudioWaveform, Film, ArrowRight, Sparkles } from 'lucide-react';
 import { useLanguage } from '@/i18n/useLanguage';
 import { cn } from '@/lib/utils';
 import { Header } from '@/components/layout/Header';
+import type { ProjectType } from '@/services/project/projectService';
 
-const CREATION_MODES = [
+// Each card maps to a project type. Selecting one starts the New Project wizard
+// with that workflow pre-selected, so every creation begins from a project.
+const CREATION_MODES: Array<{
+  id: string;
+  type: ProjectType;
+  titleKey: string;
+  descKey: string;
+  featuresKey: string;
+  icon: typeof Video;
+  image?: string;
+  gradient: string;
+  glowColor: string;
+  glowRgb: string;
+  accentColor: string;
+}> = [
   {
-    id: 'video' as const,
-    titleKey: 'home.createVideo',
-    descKey: 'home.createVideoDesc',
+    id: 'video',
+    type: 'production',
+    titleKey: 'home.videoTitle',
+    descKey: 'home.videoDesc',
     featuresKey: 'home.features.video',
     icon: Video,
     image: '/assets/mode-video.jpg',
@@ -19,24 +35,23 @@ const CREATION_MODES = [
     glowColor: 'oklch(0.75 0.18 60)',
     glowRgb: '230, 160, 60',
     accentColor: 'oklch(0.82 0.16 75)',
-    route: '/studio?mode=video',
   },
   {
-    id: 'music' as const,
-    titleKey: 'home.createMusic',
-    descKey: 'home.createMusicDesc',
-    featuresKey: 'home.features.music',
-    icon: Music,
-    image: '/assets/mode-music.jpg',
-    gradient: 'linear-gradient(155deg, oklch(0.38 0.20 320) 0%, oklch(0.22 0.14 290) 60%, oklch(0.07 0.02 240) 100%)',
-    glowColor: 'oklch(0.65 0.25 310)',
-    glowRgb: '190, 60, 210',
-    accentColor: 'oklch(0.78 0.20 330)',
-    route: '/studio?mode=music',
+    id: 'story',
+    type: 'story',
+    titleKey: 'home.storyTitle',
+    descKey: 'home.storyDesc',
+    featuresKey: 'home.features.story',
+    icon: Film,
+    gradient: 'linear-gradient(155deg, oklch(0.42 0.20 300) 0%, oklch(0.22 0.13 285) 60%, oklch(0.07 0.02 240) 100%)',
+    glowColor: 'oklch(0.68 0.22 305)',
+    glowRgb: '170, 90, 220',
+    accentColor: 'oklch(0.80 0.18 310)',
   },
   {
-    id: 'visualizer' as const,
-    titleKey: 'home.visualizer',
+    id: 'visualizer',
+    type: 'visualizer',
+    titleKey: 'home.visualizerTitle',
     descKey: 'home.visualizerDesc',
     featuresKey: 'home.features.visualizer',
     icon: AudioWaveform,
@@ -45,7 +60,19 @@ const CREATION_MODES = [
     glowColor: 'oklch(0.70 0.18 195)',
     glowRgb: '40, 195, 210',
     accentColor: 'oklch(0.80 0.16 190)',
-    route: '/visualizer',
+  },
+  {
+    id: 'music',
+    type: 'music',
+    titleKey: 'home.musicTitle',
+    descKey: 'home.musicDesc',
+    featuresKey: 'home.features.music',
+    icon: Music,
+    image: '/assets/mode-music.jpg',
+    gradient: 'linear-gradient(155deg, oklch(0.38 0.20 320) 0%, oklch(0.22 0.14 290) 60%, oklch(0.07 0.02 240) 100%)',
+    glowColor: 'oklch(0.65 0.25 310)',
+    glowRgb: '190, 60, 210',
+    accentColor: 'oklch(0.78 0.20 330)',
   },
 ];
 
@@ -153,14 +180,14 @@ export default function HomeScreen() {
 
             {/* Mode Cards */}
             <nav aria-label={t('a11y.mainNav')}>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5" role="list">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5" role="list">
                 {CREATION_MODES.map((mode, idx) => {
                   const Icon = mode.icon;
                   const features = t(mode.featuresKey, { returnObjects: true }) as string[];
                   return (
                     <BlurFade key={mode.id} delay={0.2 + idx * 0.1}>
                     <motion.button
-                      onClick={() => navigate(mode.route)}
+                      onClick={() => navigate(`/projects/new?type=${mode.type}`)}
                       whileHover={{ y: -5, transition: { duration: 0.25, ease: [0.22, 1, 0.36, 1] } }}
                       whileTap={{ scale: 0.98 }}
                       className={cn(

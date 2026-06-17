@@ -29,8 +29,10 @@ const TOP_NAV: NavItemConfig[] = [
 ];
 
 const TOOL_NAV: NavItemConfig[] = [
-  { icon: Bot, labelKey: "nav.studio", miniLabel: "Studio", route: "/studio", variant: "primary", isExact: false },
-  { icon: Zap, labelKey: "nav.quickCreate", miniLabel: "Quick", route: "/visualizer", isExact: false },
+  // "Studio" → your projects hub (where existing work lives).
+  { icon: Bot, labelKey: "nav.studio", miniLabel: "Studio", route: "/projects", variant: "primary", isExact: false },
+  // "Quick Create" → start a new project (the workflow chooser).
+  { icon: Zap, labelKey: "nav.quickCreate", miniLabel: "Quick", route: "/projects/new", isExact: false },
 ];
 
 const BOTTOM_NAV: NavItemConfig[] = [

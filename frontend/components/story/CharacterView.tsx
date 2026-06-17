@@ -12,6 +12,8 @@ interface CharacterViewProps {
     onEdit?: (character: CharacterProfile) => void;
     onDelete?: (characterId: string) => void;
     onGenerateImage?: (characterId: string) => void;
+    /** Extract the cast from the screenplay — shown in the empty state. */
+    onGenerateCast?: () => void;
 }
 
 export const CharacterView: React.FC<CharacterViewProps> = ({
@@ -22,7 +24,8 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
     onAdd,
     onEdit,
     onDelete,
-    onGenerateImage
+    onGenerateImage,
+    onGenerateCast
 }) => {
     const { t } = useLanguage();
 
@@ -49,6 +52,27 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
 
             {/* Grid Content */}
             <div className="flex-1 p-8 overflow-y-auto">
+                {characters.length === 0 && onGenerateCast && (
+                    <div className="flex flex-col items-center justify-center text-center py-16 mb-6">
+                        <div className="w-16 h-16 rounded-sm bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-5">
+                            <User className="w-8 h-8 text-zinc-600" />
+                        </div>
+                        <p className="text-zinc-500 text-sm mb-6 max-w-sm">
+                            {t('story.generateCastHint')}
+                        </p>
+                        <button
+                            onClick={onGenerateCast}
+                            disabled={isProcessing}
+                            className="flex items-center gap-2 px-5 py-2.5 rounded-sm text-sm font-medium bg-blue-500 hover:bg-blue-600 text-white disabled:opacity-50 transition-colors duration-200"
+                        >
+                            {isProcessing
+                                ? <div className="w-4 h-4 rounded-sm border-2 border-white/30 border-t-white animate-spin" />
+                                : <Sparkles className="w-4 h-4" />
+                            }
+                            {t('story.generateCast')}
+                        </button>
+                    </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
                     {characters.map((char) => {
                         const report = reports[char.name];

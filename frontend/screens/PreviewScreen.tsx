@@ -187,7 +187,7 @@ export default function PreviewScreen() {
             <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground gap-3">
               <Play className="w-16 h-16 opacity-20" />
               <p className="text-sm">{t('preview.noContent') || 'No video content to preview'}</p>
-              <Button variant="outline" size="sm" onClick={() => navigate('/studio?mode=video')}>
+              <Button variant="outline" size="sm" onClick={() => navigate('/projects/new?type=production')}>
                 {t('preview.createVideo') || 'Create a video'}
               </Button>
             </div>

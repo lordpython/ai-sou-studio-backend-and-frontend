@@ -35,14 +35,9 @@ export function generateNegativePromptsForStyle(style: string): string[] {
     return [...base, ...(styleNegatives[lower] || styleNegatives["cinematic"]!)];
 }
 
-/** Motion strength configuration for DeAPI animation */
+/** Motion strength configuration for DeAPI animation.
+ *  Frame counts live in DEAPI_MOTION_FRAMES (deapiService/videoGeneration). */
 export type MotionStrength = 'subtle' | 'moderate' | 'dynamic';
-
-export const MOTION_CONFIGS: Record<MotionStrength, { frames: number; promptPrefix: string }> = {
-    subtle: { frames: 60, promptPrefix: "Slow gentle camera movement. Minimal subject motion." },
-    moderate: { frames: 90, promptPrefix: "Smooth camera movement. Subtle subject motion." },
-    dynamic: { frames: 120, promptPrefix: "Dynamic camera movement." },
-};
 
 /** Auto-select motion strength based on shot type and camera movement */
 export function selectMotionStrength(shotType: string, movement: string): MotionStrength {
@@ -240,7 +235,9 @@ export function stripImageDataForStorage(state: StoryState): StoryState {
 
 export function mapStoryStepToStoryModeStep(step: StoryStep): StoryModeState['currentStep'] {
     if (step === 'idea' || step === 'breakdown') return 'breakdown';
-    if (step === 'script') return 'screenplay';
+    // 'style' sits between script and characters in the UI flow — the backend
+    // pipeline has no style step, so the session is still at the screenplay stage.
+    if (step === 'script' || step === 'style') return 'screenplay';
     if (step === 'characters') return 'characters';
     if (step === 'narration' || step === 'animation' || step === 'export') return 'production';
     return 'shotlist';
