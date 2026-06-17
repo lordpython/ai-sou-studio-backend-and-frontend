@@ -9,6 +9,23 @@ import type { ScreenplayScene, FormatMetadata, FormatAwareGenerationOptions } fr
 
 export type { FormatAwareGenerationOptions };
 
+/**
+ * Shared visual-quality guidance injected into every screenplay template.
+ *
+ * Each scene's `action` line is used two ways downstream: it is read aloud as
+ * narration AND fed verbatim to the text-to-image model as the shot's prompt
+ * (see `BasePipeline.generateVisuals` and `storyPipeline/stages` — both call
+ * `generateImageFromPrompt(scene.action, …)`). So vague or text-heavy action
+ * lines directly produce generic or garbled images. This block teaches the LLM
+ * to write image-ready action lines and is shared (not copied per template) so
+ * the standard can't drift across formats.
+ */
+export const SCREENPLAY_VISUAL_GUIDANCE = `VISUAL DETAIL — write every Action line as an image prompt (it is rendered directly by an image model AND read as narration):
+- Make each Action line a self-contained shot: name the main subject, the setting, the time of day and light source, and the camera framing (wide establishing, medium, or close-up).
+- Be concrete and photographic — specify mood, color palette, texture, and depth. Replace abstractions like "a powerful moment" with what is literally on screen.
+- Keep continuity: when a recurring character or location reappears, describe them consistently so they look the same across shots.
+- Do NOT bake in on-screen text, captions, titles, logos, or numeric charts — image models render these as garbled artifacts, and any real text/graphic is composited later. When a graphic is needed, describe it as a visual scene (e.g. "a glowing abstract upward-trending line on a studio wall screen"), never as legible words or exact figures.`;
+
 /** Estimated narration speech rate (words per second) — ~140 wpm */
 export const WORDS_PER_SECOND = 140 / 60;
 
@@ -229,6 +246,7 @@ export function buildScreenplayPrompt(
         brief: briefBlock,
         breakdown: breakdownText,
         actCount: String(breakdownActs.length),
+        visual_guidance: SCREENPLAY_VISUAL_GUIDANCE,
     });
 
     return durationGuidance ? base + durationGuidance : base;

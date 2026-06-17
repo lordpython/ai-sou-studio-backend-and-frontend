@@ -59,11 +59,9 @@ vi.mock('../ai/apiClient', () => ({
   ai: {},
 }));
 
-vi.mock('../infrastructure/logger', () => ({
-  agentLogger: {
-    child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
-  },
-}));
+vi.mock('../infrastructure/logger', async () =>
+  (await import('../infrastructure/loggerTestMock')).createLoggerModuleMock()
+);
 
 vi.mock('../project/checkpointSystem', () => {
   const MockCheckpointSystem = vi.fn().mockImplementation(function (this: any) {
@@ -140,9 +138,24 @@ describe('EducationalPipeline', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // clearAllMocks does NOT drop queued mockResolvedValueOnce values —
+    // reset explicitly so every test starts with an aligned LLM queue.
+    mockInvoke.mockReset();
     (storyModeStore as Map<string, any>).clear();
 
     mockInvoke
+      // First LLM call is always brief enrichment (BasePipeline.execute)
+      .mockResolvedValueOnce({
+        inferredAudience: 'General audience',
+        inferredTone: 'engaging',
+        characters: [
+          { role: 'narrator', displayName: 'Narrator', visualDesc: 'A professional narrator', personality: 'calm and authoritative' },
+        ],
+        arc: [
+          { actIndex: 0, emotionalTone: 'curiosity', keyInfo: 'Introduce the topic' },
+          { actIndex: 1, emotionalTone: 'resolution', keyInfo: 'Conclude the story', priorBeat: 'The topic was introduced' },
+        ],
+      })
       .mockResolvedValueOnce({
         acts: [
           { title: 'Introduction', emotionalHook: 'curiosity', narrativeBeat: 'Hook learners', learningObjective: 'Understand the basics' },
@@ -185,7 +198,7 @@ describe('EducationalPipeline', () => {
       expect(metadata.id).toBe('educational');
       expect(metadata.durationRange).toEqual({ min: 300, max: 1200 });
       expect(metadata.aspectRatio).toBe('16:9');
-      expect(metadata.checkpointCount).toBe(3);
+      expect(metadata.checkpointCount).toBe(4);
       expect(metadata.requiresResearch).toBe(true);
     });
   });

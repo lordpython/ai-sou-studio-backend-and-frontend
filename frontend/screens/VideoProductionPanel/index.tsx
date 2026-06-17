@@ -32,6 +32,7 @@ import MusicGeneratorModal from '@/components/music/MusicGeneratorModal';
 import { GraphiteTimeline } from '@/components/TimelineEditor';
 import { SlidePanel } from '@/components/ui/SlidePanel';
 import type { ExportQualityPreset } from '@/services/ffmpeg/exportConfig';
+import { videoPurposeToFormat } from '@/services/ffmpeg/formatAssembly';
 import type {
   ContentPlan,
   NarrationSegment,
@@ -411,9 +412,9 @@ export function VideoProductionPanel({
           }, effectiveTopic);
         }, 500);
       }
-    } else if (paramsMode === 'music') {
-      setShowMusic(true);
     }
+    // Note: music generation now has its own workspace (/projects/:id/music →
+    // MusicScreen); it is no longer launched as a modal over the video panel.
   }, [projectId, isProjectLoading, project, restoredState, sessionId, paramsStyle, paramsTopic, paramsDuration, paramsMode, setVisualStyle, setTargetDuration, setVideoPurpose, setTopic, startProduction, addMessage, t, setShowMusic, setContentPlan, setVisuals, setNarrationSegments, setSfxPlan, setValidation, setAppState]);
 
   // Sync project metadata when production state changes
@@ -1188,8 +1189,11 @@ const handleTimelinePlayPause = useCallback(() => {
         height: config.height,
         quality: config.quality,
         useModernEffects: true,
-        transitionType: 'dissolve',
-        transitionDuration: 1.5,
+        // Declare the format so the export honors its professional transition
+        // default (hard cuts for ads/shorts, slide for news, fade for music)
+        // instead of always cross-dissolving. mergeExportConfig resolves the
+        // actual transitionType/duration from this.
+        formatId: videoPurposeToFormat(videoPurpose),
         contentMode: 'story',
         sfxPlan,
         sceneTimings,
@@ -1198,6 +1202,7 @@ const handleTimelinePlayPause = useCallback(() => {
         projectId,
         cloudSessionId: sessionId || project?.cloudSessionId,
         userId: getCurrentUser()?.uid,
+        videoFormat: videoPurposeToFormat(videoPurpose),
       }
     );
 
@@ -1218,7 +1223,7 @@ const handleTimelinePlayPause = useCallback(() => {
         status: 'completed',
       });
     }
-  }, [contentPlan, narrationSegments, mergedAudioUrl, visuals, sfxPlan, projectId, project, sessionId, flushSession, syncProjectMetadata]);
+  }, [contentPlan, narrationSegments, mergedAudioUrl, visuals, sfxPlan, projectId, project, sessionId, videoPurpose, flushSession, syncProjectMetadata]);
 
   // ── Render ──
 

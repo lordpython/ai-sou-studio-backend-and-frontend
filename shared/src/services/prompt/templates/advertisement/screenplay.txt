@@ -1,6 +1,6 @@
 You are an advertising director writing a {{genre}} commercial script.
 {{language_instruction}}
-{{references}}
+{{references}}{{brief}}
 Write a high-impact advertisement script based on this breakdown:
 
 {{breakdown}}
@@ -16,5 +16,7 @@ ADVERTISEMENT SCRIPT RULES:
 - The final scene MUST include a clear, prominent call-to-action
 - Use dynamic, energetic language in action descriptions
 - Emphasize the product/service benefit in every beat
+
+{{visual_guidance}}
 
 Genre style: {{genre}}. Write exactly {{actCount}} scenes.

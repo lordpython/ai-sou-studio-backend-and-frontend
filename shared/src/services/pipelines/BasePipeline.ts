@@ -22,9 +22,12 @@ import {
 import { ParallelExecutionEngine, type Task } from '../ai/production/parallelExecutionEngine';
 import { CheckpointSystem } from '../project/checkpointSystem';
 import { narrateScene, getFormatVoiceForLanguage, type NarratorConfig } from '../media/narratorService';
+import type { StylePrompt } from '../media/narratorService/voiceConfig';
+import type { ArcBeat } from '../ai/productionBrief';
 import type { LanguageCode } from '../../constants';
 import { generateImageFromPrompt } from '../media/imageService';
-import { buildImageStyleGuide } from '../prompt/imageStyleGuide';
+import { buildImageStyleGuide, selectSceneSubjects, type ExtractedStyleOverride } from '../prompt/imageStyleGuide';
+import { extractVisualStyle } from '../media/visualConsistencyService';
 import { buildAssemblyRules } from '../ffmpeg/formatAssembly';
 import { detectLanguage } from '../content/languageDetector';
 import { storyModeStore } from '../ai/production/store';
@@ -346,10 +349,11 @@ export abstract class BasePipeline implements FormatPipeline {
       state.currentStep = 'production';
       state.updatedAt = Date.now();
       state.checkpoints = checkpoints.getAllCheckpoints();
+      // Keep the final state in the store — callers read it by sessionId to
+      // resume/inspect the completed session. (Only failed runs are evicted.)
       storyModeStore.set(sessionId, state);
 
       checkpoints.dispose();
-      storyModeStore.delete(sessionId);
 
       const pipelineData: PipelineData = {
         screenplay, breakdownResult, screenplayResult,
@@ -403,25 +407,53 @@ export abstract class BasePipeline implements FormatPipeline {
     metadata: FormatMetadata,
   ): Promise<Array<{ sceneId: string; imageUrl: string }>> {
     const acts = (breakdownResult as any).acts ?? [];
+    // Brief characters drive cross-scene visual continuity. A character only
+    // appears in scenes that reference it (selectSceneSubjects); the matched
+    // lead also seeds generation so recurring people stay on-model.
+    const characters = ctx.brief.narrative?.characters ?? [];
 
-    const visualTasks: Task<{ sceneId: string; imageUrl: string }>[] = screenplay.map((scene, i) => ({
+    const makeTask = (
+      scene: ScreenplayScene,
+      i: number,
+      lockedStyle?: ExtractedStyleOverride,
+    ): Task<{ sceneId: string; imageUrl: string }> => ({
       id: `visual_${i}`,
       type: 'visual' as const,
       priority: 1,
       retryable: true,
       timeout: 60_000,
       execute: async () => {
+        // Include dialogue speakers in the match text — a character may speak in
+        // a scene without being named in the action prose.
+        const speakers = scene.dialogue.map(d => d.speaker).join(' ');
+        const sceneText = `${scene.heading} ${scene.action} ${speakers}`;
+        const subjects = selectSceneSubjects(sceneText, characters);
+
+        // When a locked style is present (extracted from the anchor frame), the
+        // palette/lighting/texture/mood are pinned so every later scene shares
+        // one consistent grade instead of drifting frame-to-frame.
         const guide = buildImageStyleGuide({
           scene: scene.action,
+          subjects,
           style: this.getVisualStyle(ctx, i),
           background: scene.heading,
-          mood: acts[i]?.emotionalHook ?? this.config.defaultMood,
+          mood: lockedStyle?.moodKeywords?.length
+            ? lockedStyle.moodKeywords.join(', ')
+            : (acts[i]?.emotionalHook ?? this.config.defaultMood),
+          ...(lockedStyle?.colorPalette?.length ? { color_palette: lockedStyle.colorPalette } : {}),
+          ...(lockedStyle?.lighting ? { lighting: { source: lockedStyle.lighting, quality: 'consistent' } } : {}),
+          ...(lockedStyle?.texture ? { textures: [lockedStyle.texture] } : {}),
         });
+
+        // Pass the scene's lead character as globalSubject so getCharacterSeed
+        // gives that person a stable seed across the scenes they appear in
+        // (preserves variety for scenes with different/no characters).
+        const anchorSubject = subjects[0]?.description ?? '';
 
         const imageUrl = await generateImageFromPrompt(
           scene.action,
           this.getVisualStyle(ctx, i),
-          '',
+          anchorSubject,
           this.config.aspectRatio,
           true,
           undefined,
@@ -431,20 +463,73 @@ export abstract class BasePipeline implements FormatPipeline {
         );
         return { sceneId: scene.id, imageUrl };
       },
-    }));
+    });
 
-    const visualResults = await this.parallelEngine.execute(visualTasks, {
+    const runOptions = {
       concurrencyLimit: metadata.concurrencyLimit,
       retryAttempts: 2,
       retryDelay: this.config.retryDelay,
       exponentialBackoff: true,
-    });
+    };
 
-    const visuals = visualResults
-      .filter(r => r.success && r.data)
-      .map(r => r.data!);
+    // Cross-scene palette/lighting lock: render the first scene as an anchor,
+    // extract its actual visual style, then pin that style onto the remaining
+    // scenes so the whole piece shares one consistent grade. Mirrors the story
+    // pipeline's anchor-extract approach (contentTools.ts). Any failure falls
+    // back to ungraded parallel generation so reliability is never reduced.
+    let lockedStyle: ExtractedStyleOverride | undefined;
+    // Index-stable slots so the returned visuals stay in screenplay order
+    // (the shotlist matches visuals against screenplay positionally).
+    const slots: Array<{ sceneId: string; imageUrl: string } | undefined> =
+      new Array(screenplay.length).fill(undefined);
+    let anchored = false;
 
-    const failedCount = visualResults.filter(r => !r.success).length;
+    if (screenplay.length > 1) {
+      const [anchorResult] = await this.parallelEngine.execute(
+        [makeTask(screenplay[0]!, 0)],
+        runOptions,
+      );
+      if (anchorResult?.success && anchorResult.data) {
+        slots[0] = anchorResult.data;
+        anchored = true;
+        try {
+          const vs = await extractVisualStyle(anchorResult.data.imageUrl, ctx.sessionId);
+          lockedStyle = {
+            colorPalette: vs.colorPalette,
+            lighting: vs.lighting,
+            texture: vs.texture,
+            moodKeywords: vs.moodKeywords,
+          };
+          this.log.info(`Style locked from anchor: ${vs.colorPalette.join(', ')}`);
+        } catch (err) {
+          this.log.warn('Anchor style extraction failed — scenes will use per-scene styling', err);
+        }
+      }
+    }
+
+    // Scenes still needing a visual (all of them, or scenes 1..n after the anchor).
+    const remaining = screenplay
+      .map((scene, i) => ({ scene, i }))
+      .filter(({ i }) => !(anchored && i === 0));
+
+    const remainingResults = await this.parallelEngine.execute(
+      remaining.map(({ scene, i }) => makeTask(scene, i, lockedStyle)),
+      runOptions,
+    );
+    // The engine groups results by status (not input order), so match each
+    // result back to its scene slot by taskId (`visual_<i>`) rather than by
+    // position — this keeps every image aligned to its own scene.
+    const dataByTaskId = new Map(
+      remainingResults.filter(r => r.success && r.data).map(r => [r.taskId, r.data!]),
+    );
+    for (const { i } of remaining) {
+      const data = dataByTaskId.get(`visual_${i}`);
+      if (data) slots[i] = data;
+    }
+
+    const visuals = slots.filter((v): v is { sceneId: string; imageUrl: string } => v !== undefined);
+
+    const failedCount = screenplay.length - visuals.length;
     if (failedCount > 0) {
       this.log.warn(`${failedCount} visual(s) failed to generate`);
     }
@@ -470,18 +555,28 @@ export abstract class BasePipeline implements FormatPipeline {
     }));
 
     const voiceConfig = getFormatVoiceForLanguage(this.config.formatId, ctx.language);
-    const narratorConfig: NarratorConfig = {
+    const baseNarratorConfig: NarratorConfig = {
       defaultVoice: voiceConfig.voiceName,
       videoPurpose: this.config.videoPurpose,
       language: ctx.language as LanguageCode,
       styleOverride: voiceConfig.stylePrompt,
     };
 
+    // The emotional arc shapes per-scene delivery. The narrator VOICE stays
+    // fixed (scene.emotionalTone is constant); only the director-note emotion
+    // shifts beat-to-beat so the read rises and falls like a professional VO
+    // instead of one flat tone across the whole piece.
+    const arc = ctx.brief.narrative?.arc ?? [];
+
     const narrationSegments: NarrationSegment[] = [];
-    for (const scene of scenes) {
+    for (let i = 0; i < scenes.length; i++) {
       if (ctx.cancelled) break;
+      const scene = scenes[i]!;
+      const sceneConfig = this.applyArcTone(
+        baseNarratorConfig, voiceConfig.stylePrompt, arc, i, scenes.length,
+      );
       try {
-        const segment = await narrateScene(scene, narratorConfig, ctx.sessionId);
+        const segment = await narrateScene(scene, sceneConfig, ctx.sessionId);
         narrationSegments.push(segment);
       } catch (err) {
         this.log.warn(`Narration failed for scene ${scene.id}:`, err);
@@ -490,6 +585,37 @@ export abstract class BasePipeline implements FormatPipeline {
 
     this.log.info(`Narration complete: ${narrationSegments.length}/${scenes.length} segments`);
     return { scenes, narrationSegments };
+  }
+
+  /**
+   * Layer the emotional arc onto a scene's narration config.
+   *
+   * Maps the scene to its arc beat (proportionally) and folds that beat's
+   * emotional tone into the director note's `emotion`, preserving the format's
+   * persona/pacing/voice. Returns the base config unchanged when there's no arc.
+   */
+  protected applyArcTone(
+    base: NarratorConfig,
+    baseStyle: StylePrompt | undefined,
+    arc: ArcBeat[],
+    sceneIndex: number,
+    sceneCount: number,
+  ): NarratorConfig {
+    if (arc.length === 0) return base;
+
+    const beatIndex = Math.min(
+      arc.length - 1,
+      Math.floor((sceneIndex * arc.length) / Math.max(sceneCount, 1)),
+    );
+    const beatTone = arc[beatIndex]?.emotionalTone?.trim();
+    if (!beatTone) return base;
+
+    const baseEmotion = baseStyle?.emotion?.trim();
+    const emotion = baseEmotion
+      ? `${baseEmotion}, carrying a sense of ${beatTone}`
+      : beatTone;
+
+    return { ...base, styleOverride: { ...baseStyle, emotion } };
   }
 
   // --------------------------------------------------------------------------

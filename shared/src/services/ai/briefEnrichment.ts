@@ -122,6 +122,34 @@ function buildEnrichmentPrompt(intent: UserIntent, format: FormatConfig): string
     return parts.join("\n");
 }
 
+/**
+ * Minimal-but-valid enrichment used when the LLM response fails validation.
+ * Keeps the pipeline alive with a single narrator and a two-beat arc.
+ */
+function buildFallbackEnrichment(intent: UserIntent, format: FormatConfig): EnrichmentResult {
+    return {
+        inferredAudience: intent.targetAudience ?? 'General audience',
+        inferredTone: format.emotionalTone,
+        characters: [
+            {
+                role: 'narrator',
+                displayName: 'Narrator',
+                visualDesc: 'A professional narrator (voice only, no on-screen appearance).',
+                personality: format.defaultMood,
+            },
+        ],
+        arc: [
+            { actIndex: 0, emotionalTone: format.emotionalTone, keyInfo: 'Introduce the topic.' },
+            {
+                actIndex: 1,
+                emotionalTone: format.emotionalTone,
+                keyInfo: 'Deliver the core message and conclude.',
+                priorBeat: 'The topic was introduced.',
+            },
+        ],
+    };
+}
+
 // ============================================================================
 // Public API
 // ============================================================================
@@ -155,7 +183,17 @@ export async function enrichBrief(
     const prompt = buildEnrichmentPrompt(intent, format);
     const result = await model.withStructuredOutput(EnrichmentResultSchema).invoke(prompt);
 
-    const typed = result as EnrichmentResult;
+    // withStructuredOutput is best-effort — the model can still return a
+    // malformed shape. Validate at the boundary and fall back to a minimal
+    // brief rather than crashing the pipeline before it starts; the user
+    // reviews this at the Brief Approval checkpoint anyway.
+    const parsed = EnrichmentResultSchema.safeParse(result);
+    const typed: EnrichmentResult = parsed.success
+        ? parsed.data
+        : buildFallbackEnrichment(intent, format);
+    if (!parsed.success) {
+        log.warn('Enrichment result failed validation, using fallback defaults', parsed.error.issues);
+    }
 
     const narrative: NarrativeContext = {
         characters: typed.characters as Character[],

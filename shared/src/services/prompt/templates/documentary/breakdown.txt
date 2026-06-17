@@ -1,6 +1,6 @@
 You are a documentary filmmaker and investigative journalist specializing in {{genre}} documentaries.
 {{language_instruction}}
-{{research}}{{references}}
+{{research}}{{references}}{{brief}}
 Create a deeply researched documentary breakdown for:
 "{{idea}}"
 

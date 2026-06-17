@@ -439,6 +439,49 @@ export function fromShotBreakdown(
   return buildImageStyleGuide(params);
 }
 
+/**
+ * Minimal character shape needed to build scene subjects.
+ * Structurally matches ProductionBrief's `Character` (kept local to avoid a
+ * circular import between prompt and ai/productionBrief).
+ */
+export interface SceneCharacter {
+  role: string;
+  displayName: string;
+  visualDesc: string;
+}
+
+/**
+ * Select which characters should appear as image subjects for a scene.
+ *
+ * A character is included only when its displayName is referenced in the scene
+ * text — this keeps people visually consistent across scenes (same visualDesc
+ * → same prompt) without forcing every character into every frame. 'narrator'
+ * roles are voice-only and never auto-placed on screen.
+ *
+ * This is the bridge that lets format pipelines (documentary, ad, news, …)
+ * inherit the same character continuity the story pipeline gets via
+ * `fromShotBreakdown`.
+ */
+export function selectSceneSubjects(
+  sceneText: string,
+  characters: SceneCharacter[] | undefined,
+): ImageStyleGuideSubject[] {
+  if (!characters?.length || !sceneText) return [];
+  const haystack = sceneText.toLowerCase();
+  return characters
+    .filter((c) => c.role?.toLowerCase() !== "narrator")
+    .filter((c) => {
+      const name = c.displayName?.trim().toLowerCase();
+      return Boolean(name && name.length >= 2 && haystack.includes(name));
+    })
+    .map((c) => ({
+      type: "person",
+      description:
+        c.visualDesc.length > 160 ? c.visualDesc.slice(0, 157) + "..." : c.visualDesc,
+      position: "center",
+    }));
+}
+
 /** Extracted style from visualConsistencyService, used for cross-shot consistency */
 export interface ExtractedStyleOverride {
   colorPalette?: string[];

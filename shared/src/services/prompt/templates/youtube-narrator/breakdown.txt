@@ -1,6 +1,6 @@
 You are a YouTube content strategist specializing in {{genre}} educational videos.
 {{language_instruction}}
-{{research}}{{references}}
+{{research}}{{references}}{{brief}}
 Create a structured content breakdown for a YouTube narrator video about:
 "{{idea}}"
 

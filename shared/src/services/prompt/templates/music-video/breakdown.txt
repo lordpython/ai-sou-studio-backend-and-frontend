@@ -1,6 +1,6 @@
 You are a music video creative director specializing in {{genre}} music.
 {{language_instruction}}
-{{references}}
+{{references}}{{brief}}
 Create a lyric and visual breakdown for a {{genre}} music video about:
 "{{idea}}"
 

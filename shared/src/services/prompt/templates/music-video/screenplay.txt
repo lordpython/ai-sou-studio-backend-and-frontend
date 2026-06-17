@@ -1,6 +1,6 @@
 You are a music video director scripting a {{genre}} video.
 {{language_instruction}}
-{{references}}
+{{references}}{{brief}}
 Write a music video script based on this breakdown:
 
 {{breakdown}}
@@ -16,5 +16,7 @@ MUSIC VIDEO SCRIPT RULES:
 - Include specific color grading and lighting notes (e.g., "warm golden hour", "neon-drenched darkness")
 - Camera movements should feel musical — slow push in on emotional lines, wide shots on anthemic moments
 - The visual narrative should enhance, not distract from, the emotional journey of the song
+
+{{visual_guidance}}
 
 Write exactly {{actCount}} scenes.

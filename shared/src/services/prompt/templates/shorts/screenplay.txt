@@ -1,6 +1,6 @@
 You are a short-form video director creating a vertical {{genre}} video.
 {{language_instruction}}
-{{references}}
+{{references}}{{brief}}
 Write a fast-paced short video script based on this breakdown:
 
 {{breakdown}}
@@ -14,7 +14,9 @@ SHORTS SCRIPT RULES:
 - Visuals must be designed for 9:16 vertical mobile screens
 - Use fast cuts, bold typography, and high-contrast visuals
 - Dialogue should be short punchy lines — no long narration
-- Text overlays should be large and readable on a phone screen
+- Text overlays are composited later — in the Action line, describe the dynamic visual behind them, not the words themselves
 - Pacing: hook (0-2s), value (3-20s), close (last 3s)
+
+{{visual_guidance}}
 
 Write exactly {{actCount}} scenes.

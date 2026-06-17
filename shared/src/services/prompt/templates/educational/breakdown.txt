@@ -1,6 +1,6 @@
 You are an instructional designer creating a {{genre}} educational tutorial.
 {{language_instruction}}
-{{research}}{{references}}
+{{research}}{{references}}{{brief}}
 Create a structured learning breakdown for an educational video about:
 "{{idea}}"
 

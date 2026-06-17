@@ -8,6 +8,7 @@
 import { TransitionType, VideoFormat, FormatAssemblyRules, VideoSFXPlan } from "../../types";
 import type { SceneAudioInfo } from "../audio-processing/audioMixerService";
 import { getServerBaseUrl } from "../cloud/serverBaseUrl";
+import { getDefaultTransition, getDefaultTransitionDuration } from "./formatAssembly";
 
 /**
  * Get the server URL based on the current platform.
@@ -180,10 +181,26 @@ export function mergeExportConfig(config?: Partial<ExportConfig>): ExportConfig 
             ? config.orientation
             : DEFAULT_EXPORT_CONFIG.orientation;
 
+    // Format-aware transitions: when the caller declares a format (directly or via
+    // pre-built assembly rules) but does NOT explicitly pick a transition, honor the
+    // format's professional default — e.g. hard cuts for ads/shorts, slide for news,
+    // fade for music videos — instead of always cross-dissolving. An explicit
+    // caller choice always wins.
+    const formatId = config.formatId ?? config.assemblyRules?.formatId;
+
+    const transitionType =
+        config.transitionType ??
+        config.assemblyRules?.defaultTransition ??
+        (formatId ? getDefaultTransition(formatId) : DEFAULT_EXPORT_CONFIG.transitionType);
+
     const transitionDuration =
         typeof config.transitionDuration === "number" && config.transitionDuration >= 0
             ? config.transitionDuration
-            : DEFAULT_EXPORT_CONFIG.transitionDuration;
+            : typeof config.assemblyRules?.transitionDuration === "number" && config.assemblyRules.transitionDuration >= 0
+                ? config.assemblyRules.transitionDuration
+                : formatId
+                    ? getDefaultTransitionDuration(formatId)
+                    : DEFAULT_EXPORT_CONFIG.transitionDuration;
 
     const syncOffsetMs =
         typeof config.syncOffsetMs === "number" && isFinite(config.syncOffsetMs)
@@ -194,6 +211,7 @@ export function mergeExportConfig(config?: Partial<ExportConfig>): ExportConfig 
         ...DEFAULT_EXPORT_CONFIG,
         ...config,
         orientation,
+        transitionType,
         transitionDuration,
         syncOffsetMs,
         visualizerConfig: config.visualizerConfig

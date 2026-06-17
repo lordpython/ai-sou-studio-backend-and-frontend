@@ -1,6 +1,6 @@
 You are a news broadcast writer scripting a {{genre}} report.
 {{language_instruction}}
-{{research}}{{references}}
+{{research}}{{references}}{{brief}}
 Write a professional news report script based on this breakdown:
 
 {{breakdown}}
@@ -14,8 +14,10 @@ NEWS SCRIPT RULES:
 - Lead each scene with the most important information first
 - Use formal, neutral, professional tone throughout
 - Cite sources by name when stating specific facts or statistics
-- Describe news graphics and lower thirds concretely in action lines
+- Describe the broadcast environment and any on-screen graphic as a visual scene (the lower-third text itself is added later, not drawn into the image)
 - Balance perspectives across scenes — include multiple viewpoints
 - No advocacy — report facts and let viewers draw conclusions
+
+{{visual_guidance}}
 
 Write exactly {{actCount}} scenes.

@@ -20,7 +20,7 @@ import { type ScreenplayScene, type CharacterProfile } from "../../../../types";
 import { toCharacterInputs } from "../../../prompt/imageStyleGuide";
 import { detectLanguage } from "../../../content/languageDetector";
 import { loadTemplate, substituteVariables } from "../../../prompt/templateLoader";
-import { buildBreakdownPrompt, generateVoiceoverScripts, BreakdownSchema, ScreenplaySchema } from "../../storyPipeline";
+import { buildBreakdownPrompt, generateVoiceoverScripts, BreakdownSchema, ScreenplaySchema, SCREENPLAY_VISUAL_GUIDANCE } from "../../storyPipeline";
 import {
     detectGenreFromTopic,
     scoreStoryQuality,
@@ -155,6 +155,7 @@ export const createScreenplayTool = tool(
             references: '',
             breakdown: state.breakdown,
             actCount: String(actCount),
+            visual_guidance: SCREENPLAY_VISUAL_GUIDANCE,
         });
 
         let scenes: ScreenplayScene[];

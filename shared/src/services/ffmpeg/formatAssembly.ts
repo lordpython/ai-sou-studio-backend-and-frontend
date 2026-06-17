@@ -19,6 +19,52 @@ import type {
   TimelineClip,
 } from '../../types';
 import { formatRegistry } from '../pipelines/formatRegistry';
+import type { VideoPurpose } from '../../constants';
+
+// ============================================================================
+// Purpose → Format mapping
+// ============================================================================
+
+/**
+ * Map a user-facing {@link VideoPurpose} to the pipeline {@link VideoFormat}
+ * whose assembly rules best fit it. Used so the export layer can apply
+ * format-appropriate transitions (hard cuts for ads/shorts, slide for news,
+ * fade for music) instead of a one-size-fits-all dissolve.
+ *
+ * Anything narrative or ambiguous maps to `youtube-narrator`, which keeps the
+ * existing smooth-dissolve behavior — so this only changes the fast/news/music
+ * purposes and never regresses long-form narration.
+ */
+export function videoPurposeToFormat(purpose: VideoPurpose | undefined): VideoFormat {
+  switch (purpose) {
+    case 'commercial':
+      return 'advertisement';
+    case 'social_short':
+      return 'shorts';
+    case 'news_report':
+      return 'news-politics';
+    case 'music_video':
+    case 'lyric_video':
+      return 'music-video';
+    case 'documentary':
+      return 'documentary';
+    case 'educational':
+      return 'educational';
+    case 'story_drama':
+    case 'story_comedy':
+    case 'story_thriller':
+    case 'story_scifi':
+    case 'story_action':
+    case 'story_fantasy':
+    case 'story_romance':
+    case 'story_historical':
+    case 'story_animation':
+      return 'movie-animation';
+    default:
+      // storytelling, horror_mystery, travel, motivational, podcast_visual, etc.
+      return 'youtube-narrator';
+  }
+}
 
 // ============================================================================
 // Assembly Rule Builder (Task 10.1)
@@ -83,7 +129,7 @@ export function buildAssemblyRules(
 /**
  * Get the default transition type for a format.
  */
-function getDefaultTransition(formatId: VideoFormat): TransitionType {
+export function getDefaultTransition(formatId: VideoFormat): TransitionType {
   switch (formatId) {
     case 'advertisement':
     case 'shorts':
@@ -103,7 +149,7 @@ function getDefaultTransition(formatId: VideoFormat): TransitionType {
 /**
  * Get the default transition duration in seconds for a format.
  */
-function getDefaultTransitionDuration(formatId: VideoFormat): number {
+export function getDefaultTransitionDuration(formatId: VideoFormat): number {
   switch (formatId) {
     case 'advertisement':
     case 'shorts':

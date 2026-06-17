@@ -58,11 +58,9 @@ vi.mock('../ai/apiClient', () => ({
   ai: {},
 }));
 
-vi.mock('../infrastructure/logger', () => ({
-  agentLogger: {
-    child: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
-  },
-}));
+vi.mock('../infrastructure/logger', async () =>
+  (await import('../infrastructure/loggerTestMock')).createLoggerModuleMock()
+);
 
 vi.mock('../project/checkpointSystem', () => {
   const MockCheckpointSystem = vi.fn().mockImplementation(function (this: any) {
@@ -116,9 +114,24 @@ describe('ShortsPipeline', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // clearAllMocks does NOT drop queued mockResolvedValueOnce values —
+    // reset explicitly so every test starts with an aligned LLM queue.
+    mockInvoke.mockReset();
     (storyModeStore as Map<string, any>).clear();
 
     mockInvoke
+      // First LLM call is always brief enrichment (BasePipeline.execute)
+      .mockResolvedValueOnce({
+        inferredAudience: 'General audience',
+        inferredTone: 'engaging',
+        characters: [
+          { role: 'narrator', displayName: 'Narrator', visualDesc: 'A professional narrator', personality: 'calm and authoritative' },
+        ],
+        arc: [
+          { actIndex: 0, emotionalTone: 'curiosity', keyInfo: 'Introduce the topic' },
+          { actIndex: 1, emotionalTone: 'resolution', keyInfo: 'Conclude the story', priorBeat: 'The topic was introduced' },
+        ],
+      })
       .mockResolvedValueOnce({
         acts: [
           { title: 'Hook', emotionalHook: 'shock', narrativeBeat: 'Immediate attention grab' },
@@ -146,7 +159,7 @@ describe('ShortsPipeline', () => {
       expect(metadata.id).toBe('shorts');
       expect(metadata.durationRange).toEqual({ min: 15, max: 60 });
       expect(metadata.aspectRatio).toBe('9:16');
-      expect(metadata.checkpointCount).toBe(2);
+      expect(metadata.checkpointCount).toBe(3);
       expect(metadata.requiresResearch).toBe(false);
     });
   });
@@ -243,6 +256,8 @@ describe('ShortsPipeline', () => {
       const { CheckpointSystem } = await import('../project/checkpointSystem');
       (CheckpointSystem as any).mockImplementationOnce(function (this: any) {
         this.createCheckpoint = vi.fn()
+          // brief-approval passes; the phase under test is the second checkpoint
+          .mockResolvedValueOnce({ approved: true })
           .mockResolvedValueOnce({ approved: false })
           .mockResolvedValue({ approved: true });
         this.getAllCheckpoints = vi.fn().mockReturnValue([]);
@@ -253,7 +268,7 @@ describe('ShortsPipeline', () => {
       const result = await freshPipeline.execute(baseRequest);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Hook rejected');
+      expect(result.error).toContain('hook-preview rejected');
     });
   });
 });

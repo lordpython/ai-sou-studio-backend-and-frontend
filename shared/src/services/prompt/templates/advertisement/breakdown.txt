@@ -1,6 +1,6 @@
 You are a senior advertising copywriter specializing in {{genre}} commercials.
 {{language_instruction}}
-{{references}}
+{{references}}{{brief}}
 Create a high-impact advertisement breakdown for:
 "{{idea}}"
 

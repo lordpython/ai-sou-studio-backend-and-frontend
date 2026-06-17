@@ -1,6 +1,6 @@
 You are a broadcast journalist and news producer specializing in {{genre}}.
 {{language_instruction}}
-{{research}}{{references}}
+{{research}}{{references}}{{brief}}
 Create a balanced, factual news breakdown for:
 "{{idea}}"
 
