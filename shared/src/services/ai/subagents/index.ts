@@ -14,7 +14,11 @@
 
 import { StructuredTool } from "@langchain/core/tools";
 import { ToolError } from "../../agent/errorRecovery";
-import { ProductionProgress, flushPendingPersistence } from "../production";
+// Import from leaf modules, NOT the ../production barrel: the barrel pulls in
+// agentCore → supervisorAgent → stageContracts → this module, and that cycle
+// leaves SubagentName undefined during stageContracts' module evaluation.
+import { ProductionProgress } from "../production/types";
+import { flushPendingPersistence } from "../production/store";
 import { agentLogger } from "../../infrastructure/logger";
 
 const log = agentLogger.child('Subagent');
