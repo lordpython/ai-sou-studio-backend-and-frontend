@@ -68,6 +68,7 @@ export {
     clearProductionSession as clearProductionSessionFromStore,
     initializeProductionSession,
     updateProductionSession,
+    flushPendingPersistence,
 } from "./store";
 
 // --- Utilities ---

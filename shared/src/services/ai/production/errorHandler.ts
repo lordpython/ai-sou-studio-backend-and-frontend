@@ -99,8 +99,9 @@ export async function executeToolWithRecovery(
                     };
                     const state = productionRepository.getState(sessionId);
                     if (state) {
-                        state.errors.push(toolError);
-                        productionRepository.setState(sessionId, state);
+                        productionRepository.updateState(sessionId, {
+                            errors: [...state.errors, toolError],
+                        }, "error_handler");
                     }
                 }
             } catch { /* Ignore */ }
@@ -158,8 +159,9 @@ export async function executeToolWithRecovery(
         if (sessionId) {
             const state = productionRepository.getState(sessionId);
             if (state) {
-                state.errors.push(toolError);
-                productionRepository.setState(sessionId, state);
+                productionRepository.updateState(sessionId, {
+                    errors: [...state.errors, toolError],
+                }, "error_handler");
             }
         }
     }
@@ -192,7 +194,6 @@ function applyVisualsFallback(sessionId: string): void {
             }
         }
 
-        state.visuals = placeholders;
-        productionRepository.setState(sessionId, state);
+        productionRepository.updateState(sessionId, { visuals: placeholders }, "error_fallback");
     }
 }

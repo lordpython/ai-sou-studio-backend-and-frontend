@@ -14,7 +14,7 @@
 
 import { StructuredTool } from "@langchain/core/tools";
 import { ToolError } from "../../agent/errorRecovery";
-import { ProductionProgress } from "../production";
+import { ProductionProgress, flushPendingPersistence } from "../production";
 import { agentLogger } from "../../infrastructure/logger";
 
 const log = agentLogger.child('Subagent');
@@ -212,6 +212,19 @@ export async function executeSubagent(
   for (let attempt = 1; attempt <= strategy.maxRetries + 1; attempt++) {
     try {
       const result = await subagent.invoke(context);
+
+      // Stage boundary: flush debounced persistence so a crash after this
+      // point cannot lose the stage's output. Non-fatal — a persistence
+      // failure must not count as a subagent failure and trigger a retry.
+      const sessionId = result.sessionId || context.sessionId;
+      if (sessionId) {
+        try {
+          await flushPendingPersistence(sessionId);
+        } catch (persistError) {
+          log.warn(`[Subagent:${subagent.name}] Stage-boundary flush failed (non-fatal):`, persistError);
+        }
+      }
+
       return result;
     } catch (error) {
       lastError = error as Error;

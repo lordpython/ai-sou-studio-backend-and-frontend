@@ -36,6 +36,41 @@ export const productionStore: Map<string, ProductionState> = new Map();
 export const storyModeStore: Map<string, StoryModeState> = new Map();
 
 /**
+ * Audit trail of state writes per session.
+ * Kept OUTSIDE ProductionState so it never enters persistence/clone paths.
+ */
+export interface ProductionWriteLogEntry {
+    /** Epoch ms of the write */
+    ts: number;
+    /** Who wrote (tool name, subagent, or "init") */
+    source: string;
+    /** Which ProductionState fields were written */
+    fields: string[];
+}
+
+const MAX_WRITE_LOG_ENTRIES = 200;
+const writeLogs: Map<string, ProductionWriteLogEntry[]> = new Map();
+
+/**
+ * Record a state write in the session's audit log (capped ring buffer).
+ */
+export function recordProductionWrite(sessionId: string, source: string, fields: string[]): void {
+    const entries = writeLogs.get(sessionId) ?? [];
+    entries.push({ ts: Date.now(), source, fields });
+    if (entries.length > MAX_WRITE_LOG_ENTRIES) {
+        entries.shift();
+    }
+    writeLogs.set(sessionId, entries);
+}
+
+/**
+ * Get the write audit log for a session (for error reports and debugging).
+ */
+export function getProductionWriteLog(sessionId: string): readonly ProductionWriteLogEntry[] {
+    return writeLogs.get(sessionId) ?? [];
+}
+
+/**
  * Debounce timer for persistence writes
  */
 const persistenceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
@@ -81,6 +116,7 @@ export function clearProductionSession(sessionId: string): void {
     }
 
     productionStore.delete(sessionId);
+    writeLogs.delete(sessionId);
 
     // Also clear from IndexedDB (fire-and-forget)
     deleteProductionSession(sessionId).catch(err => {
@@ -98,6 +134,7 @@ export async function initializeProductionSession(sessionId: string, initialStat
     };
 
     productionStore.set(sessionId, state);
+    recordProductionWrite(sessionId, "init", Object.keys(initialState ?? {}));
 
     // Persist to IndexedDB immediately for new sessions
     saveProductionSession(sessionId, state).catch(err => {
@@ -111,16 +148,25 @@ export async function initializeProductionSession(sessionId: string, initialStat
 }
 
 /**
- * Update production session state with automatic persistence
+ * Update production session state with automatic persistence.
+ *
+ * Copy-on-write: the stored state object is replaced, never mutated.
+ * References obtained via getState() before this call remain a stable
+ * snapshot of the pre-update state — re-read after awaits to see fresh data.
  */
-export function updateProductionSession(sessionId: string, updates: Partial<ProductionState>): void {
+export function updateProductionSession(
+    sessionId: string,
+    updates: Partial<ProductionState>,
+    source: string = "unknown",
+): void {
     const state = productionStore.get(sessionId);
     if (state) {
-        Object.assign(state, updates);
-        productionStore.set(sessionId, state);
+        const next: ProductionState = { ...state, ...updates };
+        productionStore.set(sessionId, next);
+        recordProductionWrite(sessionId, source, Object.keys(updates));
 
         // Schedule debounced persistence to IndexedDB
-        schedulePersistence(sessionId, state);
+        schedulePersistence(sessionId, next);
     }
 }
 

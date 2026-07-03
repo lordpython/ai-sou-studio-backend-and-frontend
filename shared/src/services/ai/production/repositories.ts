@@ -10,8 +10,16 @@ import {
     type ProductionRepository,
     type StoryModeRepository,
 } from "./interfaces";
-import { type ProductionState, type StoryModeState, createInitialState } from "./types";
-import { productionStore, storyModeStore, initializeProductionSession, updateProductionSession } from "./store";
+import { type ProductionState, type StoryModeState } from "./types";
+import {
+    productionStore,
+    storyModeStore,
+    initializeProductionSession,
+    updateProductionSession,
+    recordProductionWrite,
+    getProductionWriteLog,
+    type ProductionWriteLogEntry,
+} from "./store";
 
 export class InMemoryProductionRepository implements ProductionRepository {
     getState(sessionId: string): ProductionState | null {
@@ -26,12 +34,15 @@ export class InMemoryProductionRepository implements ProductionRepository {
         return state;
     }
 
-    updateState(sessionId: string, updates: Partial<ProductionState>): void {
-        updateProductionSession(sessionId, updates);
+    updateState(sessionId: string, updates: Partial<ProductionState>, source?: string): void {
+        updateProductionSession(sessionId, updates, source ?? "repository");
     }
 
-    setState(sessionId: string, state: ProductionState): void {
+    setState(sessionId: string, state: ProductionState, source?: string): void {
+        // Full replacement, no merge. Intentionally does NOT schedule persistence
+        // (preserves existing behavior); still recorded in the audit log.
         productionStore.set(sessionId, state);
+        recordProductionWrite(sessionId, source ?? "setState", Object.keys(state));
     }
 
     hasState(sessionId: string): boolean {
@@ -44,6 +55,10 @@ export class InMemoryProductionRepository implements ProductionRepository {
 
     deleteSession(sessionId: string): void {
         productionStore.delete(sessionId);
+    }
+
+    getWriteLog(sessionId: string): readonly ProductionWriteLogEntry[] {
+        return getProductionWriteLog(sessionId);
     }
 }
 

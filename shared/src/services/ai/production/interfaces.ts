@@ -7,6 +7,7 @@
  */
 
 import { type ProductionState, type ProductionProgress, type StoryModeState } from "./types";
+import { type ProductionWriteLogEntry } from "./store";
 import { type ToolError } from "../../agent/errorRecovery";
 
 // ---------------------------------------------------------------------------
@@ -26,11 +27,13 @@ export interface ToolExecutionContext {
 export interface ProductionRepository {
     getState(sessionId: string): ProductionState | null;
     getRequiredState(sessionId: string): ProductionState;
-    updateState(sessionId: string, updates: Partial<ProductionState>): void;
-    setState(sessionId: string, state: ProductionState): void;
+    updateState(sessionId: string, updates: Partial<ProductionState>, source?: string): void;
+    setState(sessionId: string, state: ProductionState, source?: string): void;
     hasState(sessionId: string): boolean;
     createSession(sessionId: string, initial?: Partial<ProductionState>): Promise<void>;
     deleteSession(sessionId: string): void;
+    /** Audit log of writes for a session. Optional until all implementations support it. */
+    getWriteLog?(sessionId: string): readonly ProductionWriteLogEntry[];
 }
 
 export interface StoryModeRepository {

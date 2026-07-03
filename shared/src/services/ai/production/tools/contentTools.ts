@@ -17,7 +17,7 @@ import {
     ValidatePlanSchema,
     AdjustTimingSchema,
 } from "../types";
-import { type ProductionProgress, createInitialState } from "../types";
+import { type ProductionProgress, type ProductionState } from "../types";
 import { productionRepository } from "../repositories";
 import { type ToolExecutionContext } from "../interfaces";
 import {
@@ -115,15 +115,16 @@ export const planVideoTool = tool(
             });
 
             const effectiveSessionId = sessionId || generateSessionId();
-            const initialState = productionRepository.getState(effectiveSessionId) || createInitialState();
-            initialState.contentPlan = contentPlan;
-            initialState.validation = null;
-            initialState.isComplete = false;
+            const planUpdates: Partial<ProductionState> = {
+                contentPlan,
+                validation: null,
+                isComplete: false,
+            };
 
             if (productionRepository.hasState(effectiveSessionId)) {
-                productionRepository.updateState(effectiveSessionId, initialState);
+                productionRepository.updateState(effectiveSessionId, planUpdates, "plan_video");
             } else {
-                await productionRepository.createSession(effectiveSessionId, initialState);
+                await productionRepository.createSession(effectiveSessionId, planUpdates);
             }
 
             cloudAutosave.initSession(effectiveSessionId).catch(err => {
@@ -190,7 +191,7 @@ export const narrateScenesTool = tool(
             productionRepository.updateState(contentPlanId, {
                 contentPlan: syncedPlan,
                 narrationSegments: segments,
-            });
+            }, "narrate_scenes");
 
             return JSON.stringify({
                 success: true,
@@ -339,7 +340,9 @@ export const generateVisualsTool = tool(
                             type: isVideoScene ? "video" : "image",
                         };
 
-                        productionRepository.updateState(contentPlanId, { visuals });
+                        // Snapshot the accumulator so stored state never aliases the
+                        // still-mutating local array
+                        productionRepository.updateState(contentPlanId, { visuals: [...visuals] }, "generate_visuals");
                     }
                 }
 
@@ -407,7 +410,7 @@ export const generateVisualsTool = tool(
                         }
                     }
 
-                    productionRepository.updateState(contentPlanId, { visuals });
+                    productionRepository.updateState(contentPlanId, { visuals: [...visuals] }, "generate_visuals");
                 }
 
                 const successCount = visuals.filter(v => v?.imageUrl).length;
@@ -457,7 +460,7 @@ export const planSFXTool = tool(
 
             const sfxPlan = await generateVideoSFXPlanWithAudio(state.contentPlan.scenes, "documentary" as VideoPurpose);
 
-            productionRepository.updateState(contentPlanId, { sfxPlan });
+            productionRepository.updateState(contentPlanId, { sfxPlan }, "plan_sfx");
 
             return JSON.stringify({
                 success: true,
@@ -501,7 +504,7 @@ export const validatePlanTool = tool(
                 validation,
                 qualityScore: validation.score,
                 bestQualityScore,
-            });
+            }, "validate_plan");
 
             const nextState = productionRepository.getState(contentPlanId) || state;
 
@@ -556,7 +559,7 @@ export const adjustTimingTool = tool(
             productionRepository.updateState(contentPlanId, {
                 contentPlan: syncedPlan,
                 qualityIterations,
-            });
+            }, "adjust_timing");
 
             return JSON.stringify(buildAdjustTimingResult(qualityIterations, syncedPlan.totalDuration, syncedPlan.scenes.length));
         } catch (error) {

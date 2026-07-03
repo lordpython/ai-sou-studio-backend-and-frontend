@@ -267,10 +267,11 @@ export const generateMusicTool = tool(
             const tracks = await sunoWaitForCompletion(taskId);
 
             if (tracks.length > 0 && state && tracks[0]) {
-                state.musicTaskId = taskId;
-                (state as any).musicUrl = tracks[0].audio_url;
-                (state as any).musicTrack = tracks[0];
-                productionRepository.setState(contentPlanId, state);
+                productionRepository.updateState(contentPlanId, {
+                    musicTaskId: taskId,
+                    musicUrl: tracks[0].audio_url,
+                    musicTrack: { ...tracks[0] },
+                }, "generate_music");
             }
 
             return JSON.stringify({

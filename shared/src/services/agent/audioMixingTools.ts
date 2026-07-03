@@ -313,10 +313,7 @@ export const mixAudioTracksTool = tool(
       setMixedAudio(contentPlanId, result);
 
       // Also update production state with mixed audio info
-      if (state) {
-        state.mixedAudio = result;
-        productionRepository.setState(contentPlanId, state);
-      }
+      productionRepository.updateState(contentPlanId, { mixedAudio: result }, "mix_audio");
 
       // Create a blob URL for the mixed audio
       const audioUrl = URL.createObjectURL(audioBlob);

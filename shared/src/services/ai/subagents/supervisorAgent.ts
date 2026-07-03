@@ -29,8 +29,15 @@ const log = agentLogger.child('Supervisor');
 import {
   CompletedStage,
   ProgressCallback,
+  SubagentName,
+  SubagentResult,
   executeSubagent,
 } from "./index";
+import {
+  verifyStagePreconditions,
+  verifyStageOutput,
+  type StageVerification,
+} from "./stageContracts";
 import { MODELS } from "../../ai/apiClient";
 import { createImportSubagent } from "./importSubagent";
 import { createContentSubagent } from "./contentSubagent";
@@ -148,18 +155,17 @@ STAGE 4: ENHANCEMENT/EXPORT (Required)
 - Pass SAME sessionId to all subsequent subagents
 - DO NOT create new sessionIds for each stage
 
-**State Verification Between Stages**:
-After each subagent completes, verify expected state updates:
-- IMPORT: \`importedContent\` must be set
-- CONTENT: \`contentPlan\` and \`narrationSegments\` must be set
-- MEDIA: \`visuals\` must be set (length = scene count)
-- EXPORT: \`exportResult\` must be set
+**State Verification Between Stages** (enforced automatically by the system):
+Every delegation result includes a \`verified\` flag. The system checks required state
+after each stage (IMPORT: importedContent, CONTENT: contentPlan + narrationSegments,
+MEDIA: visuals, EXPORT: exportResult).
 
-**Handling Missing State**:
-If expected state is missing after subagent completes:
-- Log error with subagent name and expected field
-- Retry subagent once
-- If still fails: Abort with partial success report
+**How to react to verification results**:
+- \`success: false\` with a \`missing\` list: the stage did not produce its required
+  state. Re-delegate that stage ONCE with the same sessionId.
+- \`degraded: true\`: a fallback was applied; continue the workflow.
+- A delegation rejected with "cannot run": a prerequisite stage is missing — run the
+  prerequisite first, or fix the sessionId you passed.
 
 ### Step 4: Error Recovery Strategy
 
@@ -218,6 +224,11 @@ Workflow:
      language: "en"
    })
 
+4. report_production_complete({
+     sessionId: "<SESSION_ID>",
+     summary: "60s coffee history video exported as MP4"
+   })
+
 **Example 2**: YouTube import
 User: "Import this YouTube video and summarize it: https://youtube.com/watch?v=abc123. Language: auto."
 
@@ -247,6 +258,11 @@ Workflow:
      sessionId: "<SESSION_ID>",
      format: "mp4",
      language: "auto"
+   })
+
+5. report_production_complete({
+     sessionId: "<SESSION_ID>",
+     summary: "YouTube video imported, summarized, and exported as MP4"
    })
 
 **Example 3**: Vertical video in Arabic with subtitles and cloud upload
@@ -282,6 +298,11 @@ Workflow:
      language: "ar"
    })
 
+4. report_production_complete({
+     sessionId: "<SESSION_ID>",
+     summary: "90s vertical Arabic video with subtitles, uploaded to cloud"
+   })
+
 ## CONSTRAINTS:
 
 - DO NOT skip required subagents (CONTENT, MEDIA, EXPORT always run)
@@ -297,7 +318,12 @@ Production is successful when:
 - ✓ Final video exported or asset bundle provided
 - ✓ No critical path failures
 
-When done, report: "Production complete! [summary of assets created]"
+## COMPLETION:
+
+When all required stages are done, call report_production_complete with the production
+sessionId and a short summary of assets created. Production is only accepted after this
+tool verifies the final state. Do NOT just write a text message — completion must go
+through the tool.
 `;
 
 /**
@@ -322,6 +348,47 @@ export interface SupervisorResult {
 }
 
 /**
+ * Verify a completed delegation against the stage contract and embed the
+ * outcome in the JSON the supervisor LLM reads. A subagent that reported
+ * success without writing its contracted state gets overridden to failure,
+ * with the recent write log attached for diagnostics.
+ */
+function finalizeDelegationResult(result: SubagentResult, subagent: SubagentName): string {
+  if (result.success && !result.fallbackApplied) {
+    const post = verifyStageOutput(result.sessionId, subagent);
+    if (!post.ok) {
+      const missing = post.missing.map(m => m.description).join(", ");
+      log.warn(` Stage ${subagent} reported success but verification failed: ${post.sessionError ?? missing}`);
+      return JSON.stringify({
+        ...result,
+        success: false,
+        verified: false,
+        error: post.sessionError
+          ?? `${subagent} subagent reported success but production state is missing: ${missing}. Re-delegate this stage with the same sessionId.`,
+        missing: post.missing.map(m => m.field),
+        recentWrites: post.recentWrites,
+      });
+    }
+    return JSON.stringify({ ...result, verified: true });
+  }
+  return JSON.stringify({ ...result, ...(result.fallbackApplied ? { degraded: true } : {}) });
+}
+
+/**
+ * Build the rejection JSON for a delegation whose prerequisites are missing.
+ * Returned to the LLM in milliseconds instead of burning a full subagent run.
+ */
+function buildPreconditionRejection(stageLabel: string, pre: StageVerification, hint: string): string {
+  const missingDesc = pre.missing.map(m => m.description).join(", ");
+  const reason = pre.sessionError ?? `missing ${missingDesc}`;
+  return JSON.stringify({
+    success: false,
+    error: `${stageLabel} stage cannot run: ${reason}. ${hint}`,
+    missing: pre.missing.map(m => m.field),
+  });
+}
+
+/**
  * Run Supervisor Agent
  *
  * This is the main entry point for the multi-agent production system.
@@ -329,6 +396,14 @@ export interface SupervisorResult {
 export async function runSupervisorAgent(options: SupervisorOptions): Promise<SupervisorResult> {
   const { apiKey, userRequest, onProgress, sessionId: initialSessionId = null } = options;
   const startTime = Date.now();
+
+  // Orchestration state shared between the tool closures and the main loop
+  let sessionId: string | null = initialSessionId;
+  const completedStages: CompletedStage[] = [];
+  const degradedStages = new Set<SubagentName>();
+  let productionComplete = false;
+  let completionSummary = "";
+  let nudgedForCompletion = false;
 
   log.info(" Starting production:", userRequest);
   onProgress?.({
@@ -354,7 +429,7 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
         userPreferences: {},
         onProgress,
       });
-      return JSON.stringify(result);
+      return finalizeDelegationResult(result, SubagentName.IMPORT);
     },
     {
       name: "delegate_to_import_subagent",
@@ -377,7 +452,7 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
         userPreferences: { style, language },
         onProgress,
       });
-      return JSON.stringify(result);
+      return finalizeDelegationResult(result, SubagentName.CONTENT);
     },
     {
       name: "delegate_to_content_subagent",
@@ -394,18 +469,29 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
 
   const delegateToMediaTool = tool(
     async ({ sessionId, sfx }) => {
+      const effectiveSessionId = initialSessionId || sessionId;
+
+      const pre = verifyStagePreconditions(effectiveSessionId, SubagentName.MEDIA);
+      if (!pre.ok) {
+        return buildPreconditionRejection(
+          "Media",
+          pre,
+          "Run delegate_to_content_subagent first and pass its exact sessionId."
+        );
+      }
+
       const instruction = sfx
         ? `Generate visual assets with sound effects`
         : `Generate visual assets (no SFX)`;
 
       const result = await executeSubagent(mediaSubagent, {
-        sessionId: initialSessionId || sessionId,
+        sessionId: effectiveSessionId,
         instruction,
         priorStages: [],
         userPreferences: { sfx },
         onProgress,
       });
-      return JSON.stringify(result);
+      return finalizeDelegationResult(result, SubagentName.MEDIA);
     },
     {
       name: "delegate_to_media_subagent",
@@ -419,6 +505,17 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
 
   const delegateToEnhancementExportTool = tool(
     async ({ sessionId, format, aspectRatio, generateSubtitles, uploadToCloud, makePublic, language }) => {
+      const effectiveSessionId = initialSessionId || sessionId;
+
+      const pre = verifyStagePreconditions(effectiveSessionId, SubagentName.ENHANCEMENT_EXPORT);
+      if (!pre.ok) {
+        return buildPreconditionRejection(
+          "Enhancement/Export",
+          pre,
+          "Complete the content and media stages first and pass the same sessionId."
+        );
+      }
+
       const features = [];
       if (generateSubtitles) features.push("subtitles");
       if (uploadToCloud) features.push("cloud upload");
@@ -427,13 +524,13 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
       const instruction = `Export final video (${format || "mp4"}, ${aspectRatio || "16:9"})${features.length > 0 ? ` with ${features.join(", ")}` : ""}.${langPart}`;
 
       const result = await executeSubagent(enhancementExportSubagent, {
-        sessionId: initialSessionId || sessionId,
+        sessionId: effectiveSessionId,
         instruction,
         priorStages: [],
         userPreferences: { format, aspectRatio, subtitles: generateSubtitles, uploadToCloud, makePublic, language },
         onProgress,
       });
-      return JSON.stringify(result);
+      return finalizeDelegationResult(result, SubagentName.ENHANCEMENT_EXPORT);
     },
     {
       name: "delegate_to_enhancement_export_subagent",
@@ -450,11 +547,43 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
     }
   );
 
+  const reportProductionCompleteTool = tool(
+    async ({ sessionId: finalSessionId, summary }) => {
+      const final = verifyStageOutput(finalSessionId, SubagentName.ENHANCEMENT_EXPORT);
+      const exportDegraded = degradedStages.has(SubagentName.ENHANCEMENT_EXPORT);
+
+      if (!final.ok && !exportDegraded) {
+        const missing = final.missing.map(m => m.description).join(", ");
+        return JSON.stringify({
+          verified: false,
+          error: final.sessionError
+            ?? `Cannot complete: ${missing} missing. Complete the remaining stages first.`,
+        });
+      }
+
+      productionComplete = true;
+      completionSummary = exportDegraded
+        ? `${summary} (degraded: export fell back to an asset bundle)`
+        : summary;
+      return JSON.stringify({ verified: true });
+    },
+    {
+      name: "report_production_complete",
+      description:
+        "Call ONCE when all stages are done. Verifies the final production state before accepting completion. Production is not complete until this returns verified: true.",
+      schema: z.object({
+        sessionId: z.string().describe("The production sessionId used across all stages"),
+        summary: z.string().describe("Short human-readable summary of the assets created"),
+      }),
+    }
+  );
+
   const supervisorTools = [
     delegateToImportTool,
     delegateToContentTool,
     delegateToMediaTool,
     delegateToEnhancementExportTool,
+    reportProductionCompleteTool,
   ];
 
   // Initialize supervisor model
@@ -495,8 +624,6 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
     );
   }
 
-  let sessionId: string | null = initialSessionId;
-  const completedStages: CompletedStage[] = [];
   const MAX_ITERATIONS = 20;
   let iteration = 0;
 
@@ -511,29 +638,17 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
 
     // Check if model wants to use tools
     if (!response.tool_calls || response.tool_calls.length === 0) {
-      // No tool calls - check if production is complete
-      const content = response.content as string;
-
-      if (content.includes("Production complete")) {
-        const duration = Date.now() - startTime;
-
-        onProgress?.({
-          stage: "complete",
-          message: content,
-          isComplete: true,
-        });
-
-        return {
-          success: true,
-          sessionId,
-          completedStages,
-          message: content,
-          duration,
-        };
+      // Completion is only accepted via report_production_complete — nudge once,
+      // then let the iteration cap bound a model that refuses to use tools.
+      log.warn(" Model produced no tool calls without reporting completion");
+      if (!nudgedForCompletion) {
+        nudgedForCompletion = true;
+        messages.push(
+          new HumanMessage(
+            "If production is finished, call report_production_complete with the sessionId and a summary. Otherwise, continue with the next stage's delegation tool."
+          )
+        );
       }
-
-      // Model finished without completing production
-      log.warn(" Model finished without completion signal");
       continue;
     }
 
@@ -569,6 +684,11 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
           });
         }
 
+        // Track degraded stages (fallback applied) for completion verification
+        if (parsed.degraded && parsed.completedStage) {
+          degradedStages.add(parsed.completedStage as SubagentName);
+        }
+
         // Add tool result to messages
         messages.push(
           new ToolMessage({
@@ -600,6 +720,25 @@ export async function runSupervisorAgent(options: SupervisorOptions): Promise<Su
           })
         );
       }
+    }
+
+    // Completion accepted only via report_production_complete (verified in the tool)
+    if (productionComplete) {
+      const duration = Date.now() - startTime;
+
+      onProgress?.({
+        stage: "complete",
+        message: completionSummary,
+        isComplete: true,
+      });
+
+      return {
+        success: true,
+        sessionId,
+        completedStages,
+        message: completionSummary,
+        duration,
+      };
     }
   }
 

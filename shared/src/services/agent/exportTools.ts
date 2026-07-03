@@ -449,12 +449,10 @@ export const exportFinalVideoTool = tool(
       setExportResult(contentPlanId, result);
 
       // Also store video blob in production state for cloud upload
-      const state = productionRepository.getState(contentPlanId);
-      if (state) {
-        state.exportedVideo = videoBlob;
-        state.exportResult = result;
-        productionRepository.setState(contentPlanId, state);
-      }
+      productionRepository.updateState(contentPlanId, {
+        exportedVideo: videoBlob,
+        exportResult: result,
+      }, "export_video");
 
       return JSON.stringify({
         success: true,
