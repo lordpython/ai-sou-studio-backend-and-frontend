@@ -23,15 +23,10 @@ import { agentLogger } from "../../infrastructure/logger";
 
 const log = agentLogger.child('Subagent');
 
-/**
- * Subagent names enum
- */
-export enum SubagentName {
-  IMPORT = "import",
-  CONTENT = "content",
-  MEDIA = "media",
-  ENHANCEMENT_EXPORT = "enhancement_export",
-}
+// Enum lives in a leaf module (see names.ts for why); re-exported here so
+// existing importers keep working.
+import { SubagentName } from "./names";
+export { SubagentName };
 
 /**
  * Completed stage information

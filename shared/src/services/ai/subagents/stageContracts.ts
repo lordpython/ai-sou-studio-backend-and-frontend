@@ -8,7 +8,10 @@
  * without writing their contracted output.
  */
 
-import { SubagentName } from "./index";
+// SubagentName comes from the zero-dependency leaf module, NOT ./index:
+// STAGE_CONTRACTS below reads the enum at module-evaluation time, and ./index
+// sits inside import cycles that would leave the enum uninitialized here.
+import { SubagentName } from "./names";
 import { productionRepository } from "../production/repositories";
 import { type ProductionState } from "../production/types";
 import { type ProductionWriteLogEntry } from "../production/store";

@@ -78,3 +78,4 @@ nul
 
 # Claude session worktrees
 .claude/worktrees/
+.kilo/kilo.json
