@@ -5,8 +5,9 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Circle, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useLanguage } from '@/i18n/useLanguage';
+import { getStageIndex, getStageStatus, StageStatusIcon } from './stageProgress';
 
 export type StoryboardStage =
     | 'shotlist'
@@ -36,23 +37,12 @@ const STAGES: StageConfig[] = [
     { id: 'storyboard', label: 'Rendering Storyboard', description: 'Creating visual frames' },
 ];
 
-const getStageIndex = (stage: StoryboardStage): number => {
-    return STAGES.findIndex(s => s.id === stage);
-};
-
 export const StoryboardProgress: React.FC<StoryboardProgressProps> = ({
     currentStage,
     isComplete = false,
 }) => {
     const { t } = useLanguage();
-    const currentIndex = getStageIndex(currentStage);
-
-    const getStageStatus = (index: number): 'complete' | 'processing' | 'pending' => {
-        if (isComplete) return 'complete';
-        if (index < currentIndex) return 'complete';
-        if (index === currentIndex) return 'processing';
-        return 'pending';
-    };
+    const currentIndex = getStageIndex(STAGES, currentStage);
 
     return (
         <div className="flex flex-col items-center justify-center min-h-[70vh] p-8">
@@ -78,7 +68,7 @@ export const StoryboardProgress: React.FC<StoryboardProgressProps> = ({
                 {/* Stage List */}
                 <div className="space-y-6">
                     {STAGES.map((stage, index) => {
-                        const status = getStageStatus(index);
+                        const status = getStageStatus(index, currentIndex, isComplete);
                         return (
                             <motion.div
                                 key={stage.id}
@@ -89,15 +79,7 @@ export const StoryboardProgress: React.FC<StoryboardProgressProps> = ({
                             >
                                 {/* Status Icon */}
                                 <div className="shrink-0 mt-1">
-                                    {status === 'complete' && (
-                                        <CheckCircle2 className="w-6 h-6 text-blue-400" />
-                                    )}
-                                    {status === 'processing' && (
-                                        <Loader2 className="w-6 h-6 text-zinc-400 animate-spin" />
-                                    )}
-                                    {status === 'pending' && (
-                                        <Circle className="w-6 h-6 text-zinc-700" />
-                                    )}
+                                    <StageStatusIcon status={status} sizeClass="w-6 h-6" />
                                 </div>
 
                                 {/* Content */}

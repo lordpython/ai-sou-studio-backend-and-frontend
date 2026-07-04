@@ -9,8 +9,8 @@
 
 import type { ScreenplayScene, NarrationSegment } from '../../types';
 import type { PipelineResult } from './formatRouter';
-import { ResearchService, type ResearchResult } from '../content/researchService';
-import { ParallelExecutionEngine } from '../ai/production/parallelExecutionEngine';
+import { type ResearchResult, type ResearchService } from '../content/researchService';
+import type { ParallelExecutionEngine } from '../ai/production/parallelExecutionEngine';
 import {
   buildAssemblyRules,
   buildChapterMarkers,
@@ -19,11 +19,11 @@ import {
 import { buildBreakdownSchema, buildScreenplaySchema } from './schemas';
 import { z } from 'zod';
 import {
-  BasePipeline,
   type FormatConfig,
   type PipelineContext,
   type PipelineData,
 } from './BasePipeline';
+import { ResearchPipeline, type ResearchPhaseConfig } from './ResearchPipeline';
 
 const config: FormatConfig = {
   formatId: 'documentary',
@@ -44,58 +44,25 @@ const config: FormatConfig = {
   screenplaySchema: buildScreenplaySchema({ minScenes: 4, maxScenes: 10 }),
 };
 
-export class DocumentaryPipeline extends BasePipeline {
-  private researchService: ResearchService;
+export class DocumentaryPipeline extends ResearchPipeline {
+  protected readonly researchPhase: ResearchPhaseConfig = {
+    logLabel: 'Phase 1: Deep research across multiple sources',
+    depth: 'deep',
+    maxResults: 20,
+    persistToBrief: true,
+    checkpoint: {
+      name: 'research-summary',
+      buildPayload: (research: ResearchResult) => ({
+        sourceCount: research.sources.length,
+        confidence: research.confidence,
+        keyTopics: research.summary.slice(0, 200),
+        citationCount: research.citations.length,
+      }),
+    },
+  };
 
   constructor(researchService?: ResearchService, parallelEngine?: ParallelExecutionEngine) {
-    super(config, parallelEngine);
-    this.researchService = researchService ?? new ResearchService();
-  }
-
-  protected async beforePipeline(ctx: PipelineContext): Promise<Record<string, unknown>> {
-    this.log.info('Phase 1: Deep research across multiple sources');
-
-    const researchResult: ResearchResult = await this.researchService.research({
-      topic: ctx.request.idea,
-      language: ctx.language as 'ar' | 'en',
-      depth: 'deep',
-      sources: ['web', 'knowledge-base', ...(ctx.request.referenceDocuments?.length ? ['references' as const] : [])],
-      maxResults: 20,
-      referenceDocuments: ctx.request.referenceDocuments,
-    });
-
-    this.log.info(`Research complete: ${researchResult.sources.length} sources, confidence=${researchResult.confidence.toFixed(2)}`);
-
-    // Persist structured research into the brief so downstream consumers
-    // (imageService, narratorService, future scene generators) can read it
-    // without threading hookData through every call site.
-    ctx.brief.research = {
-      summary: researchResult.summary,
-      citations: researchResult.citations.map(c => ({
-        title: c.text.slice(0, 80),
-        url: (c as unknown as { url?: string }).url ?? '',
-      })),
-    };
-
-    await this.requireApproval(ctx.checkpoints, 'research-summary', {
-      sourceCount: researchResult.sources.length,
-      confidence: researchResult.confidence,
-      keyTopics: researchResult.summary.slice(0, 200),
-      citationCount: researchResult.citations.length,
-    }, { research: researchResult });
-
-    return { research: researchResult };
-  }
-
-  protected getFormatOptions(
-    _ctx: PipelineContext,
-    hookData: Record<string, unknown>,
-  ): Record<string, unknown> {
-    const research = hookData.research as ResearchResult;
-    return {
-      researchSummary: research.summary,
-      researchCitations: research.citations.map(c => c.text).join('; '),
-    };
+    super(config, researchService, parallelEngine);
   }
 
   /** Documentary breakdown uses chapterTitle instead of title */
@@ -144,18 +111,6 @@ export class DocumentaryPipeline extends BasePipeline {
   }
 
   protected buildSuccessResult(sessionId: string, data: PipelineData): PipelineResult {
-    return {
-      success: true,
-      partialResults: {
-        sessionId,
-        screenplay: data.screenplay,
-        visuals: data.visuals,
-        narrationSegments: data.narrationSegments,
-        ...data.assemblyData,
-        research: data.hookData.research,
-        totalDuration: data.totalDuration,
-        shotlist: data.shotlist,
-      },
-    };
+    return this.buildResearchSuccessResult(sessionId, data);
   }
 }

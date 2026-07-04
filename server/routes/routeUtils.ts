@@ -110,6 +110,62 @@ export async function safeUnlinkAsync(filePath: string): Promise<void> {
     }
 }
 
+/** Response sent when a caller supplies a webhook_url that fails SSRF validation. */
+export const WEBHOOK_URL_REJECTION_MESSAGE =
+    'webhook_url must use HTTPS on an allowed domain (set DEAPI_ALLOWED_WEBHOOK_HOSTS to extend)';
+
+/**
+ * Validate a caller-supplied webhook_url and append it to an outgoing FormData.
+ *
+ * - Absent value → no-op, returns true (caller proceeds).
+ * - Present + allowed → appended, returns true.
+ * - Present + disallowed → runs optional cleanup, sends a 400, returns false so
+ *   the caller can abort.
+ */
+export async function appendWebhookUrlOrReject(
+    formData: FormData,
+    value: unknown,
+    res: Response,
+    cleanup?: () => Promise<void> | void,
+): Promise<boolean> {
+    if (value === undefined) return true;
+
+    const url = value as string;
+    if (!isAllowedWebhookUrl(url)) {
+        if (cleanup) await cleanup();
+        res.status(400).json({ error: WEBHOOK_URL_REJECTION_MESSAGE });
+        return false;
+    }
+
+    formData.append('webhook_url', url);
+    return true;
+}
+
+/** Minimal shape of an uploaded (multer) file needed to forward it upstream. */
+export interface UploadedFileLike {
+    path: string;
+    mimetype?: string;
+    originalname?: string;
+}
+
+/**
+ * Read an uploaded file from disk and append it to a FormData as a Blob,
+ * falling back to sensible defaults for content type and filename.
+ */
+export async function appendUploadedFileToFormData(
+    formData: FormData,
+    file: UploadedFileLike,
+    fieldName: string,
+    opts?: { defaultType?: string; defaultName?: string },
+): Promise<void> {
+    const buffer = await fs.promises.readFile(file.path);
+    formData.append(
+        fieldName,
+        new Blob([buffer], { type: file.mimetype || opts?.defaultType || 'application/octet-stream' }),
+        file.originalname || opts?.defaultName || fieldName,
+    );
+}
+
 export function isAllowedProxyEndpoint(
   endpoint: string,
   method: string,

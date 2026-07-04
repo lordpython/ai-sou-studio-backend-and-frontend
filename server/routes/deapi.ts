@@ -8,6 +8,8 @@ import multer from 'multer';
 import type { Txt2ImgParams, DeApiImageModel } from '@studio/shared/src/services/media/deapiService/index.js';
 import { DEAPI_DEFAULTS } from '@studio/shared/src/services/media/deapiService/models.js';
 import {
+    appendUploadedFileToFormData,
+    appendWebhookUrlOrReject,
     buildProxyUrl,
     createDeprecatedRouteMiddleware,
     isAllowedProxyEndpoint,
@@ -192,13 +194,14 @@ router.post('/img2video', upload.single('first_frame_image'), async (req: Reques
         return;
     }
 
+    const uploadedFile = req.file;
     try {
-        // Async read to avoid blocking the event loop for large image files
-        const fileBuffer = await fs.promises.readFile(req.file.path);
-        const blob = new Blob([fileBuffer], { type: req.file.mimetype || 'image/png' });
-
         const formData = new FormData();
-        formData.append('first_frame_image', blob, req.file.originalname || 'frame.png');
+        // Async read to avoid blocking the event loop for large image files
+        await appendUploadedFileToFormData(formData, uploadedFile, 'first_frame_image', {
+            defaultType: 'image/png',
+            defaultName: 'frame.png',
+        });
 
         const fields = ['prompt', 'frames', 'width', 'height', 'fps', 'model', 'guidance', 'steps', 'seed', 'negative_prompt'];
         fields.forEach(field => {
@@ -213,13 +216,8 @@ router.post('/img2video', upload.single('first_frame_image'), async (req: Reques
         }
 
         // Validate and append webhook_url only if it targets an allowed HTTPS host
-        if (req.body.webhook_url !== undefined) {
-            if (!isAllowedWebhookUrl(req.body.webhook_url as string)) {
-                await safeUnlinkAsync(req.file.path);
-                res.status(400).json({ error: 'webhook_url must use HTTPS on an allowed domain (set DEAPI_ALLOWED_WEBHOOK_HOSTS to extend)' });
-                return;
-            }
-            formData.append('webhook_url', req.body.webhook_url as string);
+        if (!(await appendWebhookUrlOrReject(formData, req.body.webhook_url, res, () => safeUnlinkAsync(uploadedFile.path)))) {
+            return;
         }
 
         const response = await fetch(`${DEAPI_V2_BASE}/videos/animations`, {
@@ -306,22 +304,18 @@ router.post('/img-rmbg', upload.single('image'), async (req: Request, res: Respo
         return;
     }
 
+    const uploadedFile = req.file;
     try {
-        // Async read to avoid blocking the event loop for large image files
-        const fileBuffer = await fs.promises.readFile(req.file.path);
-        const blob = new Blob([fileBuffer], { type: req.file.mimetype || 'image/png' });
-
         const formData = new FormData();
-        formData.append('image', blob, req.file.originalname || 'image.png');
+        // Async read to avoid blocking the event loop for large image files
+        await appendUploadedFileToFormData(formData, uploadedFile, 'image', {
+            defaultType: 'image/png',
+            defaultName: 'image.png',
+        });
         formData.append('model', req.body.model || DEAPI_DEFAULTS.BG_REMOVAL_MODEL);
 
-        if (req.body.webhook_url !== undefined) {
-            if (!isAllowedWebhookUrl(req.body.webhook_url as string)) {
-                await safeUnlinkAsync(req.file.path);
-                res.status(400).json({ error: 'webhook_url must use HTTPS on an allowed domain (set DEAPI_ALLOWED_WEBHOOK_HOSTS to extend)' });
-                return;
-            }
-            formData.append('webhook_url', req.body.webhook_url as string);
+        if (!(await appendWebhookUrlOrReject(formData, req.body.webhook_url, res, () => safeUnlinkAsync(uploadedFile.path)))) {
+            return;
         }
 
         const response = await fetch(`${DEAPI_V2_BASE}/images/background-removals`, {
@@ -358,13 +352,14 @@ router.post('/img2img', upload.single('image'), async (req: Request, res: Respon
         return;
     }
 
+    const uploadedFile = req.file;
     try {
-        // Async read to avoid blocking the event loop for large image files
-        const fileBuffer = await fs.promises.readFile(req.file.path);
-        const blob = new Blob([fileBuffer], { type: req.file.mimetype || 'image/png' });
-
         const formData = new FormData();
-        formData.append('image', blob, req.file.originalname || 'image.png');
+        // Async read to avoid blocking the event loop for large image files
+        await appendUploadedFileToFormData(formData, uploadedFile, 'image', {
+            defaultType: 'image/png',
+            defaultName: 'image.png',
+        });
 
         // webhook_url excluded from generic loop — validated separately below
         const fields = ['prompt', 'model', 'guidance', 'steps', 'seed', 'negative_prompt', 'loras', 'width', 'height'];
@@ -375,13 +370,8 @@ router.post('/img2img', upload.single('image'), async (req: Request, res: Respon
         });
 
         // Validate and append webhook_url only if it targets an allowed HTTPS host
-        if (req.body.webhook_url !== undefined) {
-            if (!isAllowedWebhookUrl(req.body.webhook_url as string)) {
-                await safeUnlinkAsync(req.file.path);
-                res.status(400).json({ error: 'webhook_url must use HTTPS on an allowed domain (set DEAPI_ALLOWED_WEBHOOK_HOSTS to extend)' });
-                return;
-            }
-            formData.append('webhook_url', req.body.webhook_url as string);
+        if (!(await appendWebhookUrlOrReject(formData, req.body.webhook_url, res, () => safeUnlinkAsync(uploadedFile.path)))) {
+            return;
         }
 
         // Defaults — use strict undefined check so 0 / '' values are not overridden

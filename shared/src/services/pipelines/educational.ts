@@ -9,8 +9,8 @@
 
 import type { FormatMetadata, ScreenplayScene, NarrationSegment } from '../../types';
 import type { PipelineResult } from './formatRouter';
-import { ResearchService, type ResearchResult } from '../content/researchService';
-import { ParallelExecutionEngine, type Task } from '../ai/production/parallelExecutionEngine';
+import { type ResearchResult, type ResearchService } from '../content/researchService';
+import type { ParallelExecutionEngine, Task } from '../ai/production/parallelExecutionEngine';
 import {
   buildAssemblyRules,
   buildChapterMarkers,
@@ -20,11 +20,11 @@ import { buildImageStyleGuide } from '../prompt/imageStyleGuide';
 import { buildBreakdownSchema, buildScreenplaySchema } from './schemas';
 import { z } from 'zod';
 import {
-  BasePipeline,
   type FormatConfig,
   type PipelineContext,
   type PipelineData,
 } from './BasePipeline';
+import { ResearchPipeline, type ResearchPhaseConfig } from './ResearchPipeline';
 
 const config: FormatConfig = {
   formatId: 'educational',
@@ -45,47 +45,23 @@ const config: FormatConfig = {
   screenplaySchema: buildScreenplaySchema({ minScenes: 3, maxScenes: 8 }),
 };
 
-export class EducationalPipeline extends BasePipeline {
-  private researchService: ResearchService;
+export class EducationalPipeline extends ResearchPipeline {
+  protected readonly researchPhase: ResearchPhaseConfig = {
+    depth: 'medium',
+    maxResults: 8,
+    checkpoint: {
+      name: 'research-and-sources',
+      buildPayload: (research: ResearchResult) => ({
+        sourceCount: research.sources.length,
+        confidence: research.confidence,
+        topics: research.sources.map(s => s.title).slice(0, 5),
+        summaryPreview: research.summary.slice(0, 300),
+      }),
+    },
+  };
 
   constructor(researchService?: ResearchService, parallelEngine?: ParallelExecutionEngine) {
-    super(config, parallelEngine);
-    this.researchService = researchService ?? new ResearchService();
-  }
-
-  protected async beforePipeline(ctx: PipelineContext): Promise<Record<string, unknown>> {
-    this.log.info('Phase 1: Research');
-
-    const researchResult: ResearchResult = await this.researchService.research({
-      topic: ctx.request.idea,
-      language: ctx.language as 'ar' | 'en',
-      depth: 'medium',
-      sources: ['web', 'knowledge-base', ...(ctx.request.referenceDocuments?.length ? ['references' as const] : [])],
-      maxResults: 8,
-      referenceDocuments: ctx.request.referenceDocuments,
-    });
-
-    this.log.info(`Research complete: ${researchResult.sources.length} sources, confidence=${researchResult.confidence.toFixed(2)}`);
-
-    await this.requireApproval(ctx.checkpoints, 'research-and-sources', {
-      sourceCount: researchResult.sources.length,
-      confidence: researchResult.confidence,
-      topics: researchResult.sources.map(s => s.title).slice(0, 5),
-      summaryPreview: researchResult.summary.slice(0, 300),
-    }, { research: researchResult });
-
-    return { research: researchResult };
-  }
-
-  protected getFormatOptions(
-    _ctx: PipelineContext,
-    hookData: Record<string, unknown>,
-  ): Record<string, unknown> {
-    const research = hookData.research as ResearchResult;
-    return {
-      researchSummary: research.summary,
-      researchCitations: research.citations.map(c => c.text).join('; '),
-    };
+    super(config, researchService, parallelEngine);
   }
 
   /** Extract learning objectives from breakdown into hookData */
@@ -227,19 +203,8 @@ export class EducationalPipeline extends BasePipeline {
   }
 
   protected buildSuccessResult(sessionId: string, data: PipelineData): PipelineResult {
-    return {
-      success: true,
-      partialResults: {
-        sessionId,
-        screenplay: data.screenplay,
-        visuals: data.visuals,
-        narrationSegments: data.narrationSegments,
-        ...data.assemblyData,
-        learningObjectives: data.hookData.learningObjectives,
-        research: data.hookData.research,
-        totalDuration: data.totalDuration,
-        shotlist: data.shotlist,
-      },
-    };
+    return this.buildResearchSuccessResult(sessionId, data, {
+      learningObjectives: data.hookData.learningObjectives,
+    });
   }
 }

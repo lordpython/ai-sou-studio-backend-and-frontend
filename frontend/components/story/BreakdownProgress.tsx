@@ -5,8 +5,9 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Circle, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useLanguage } from '@/i18n/useLanguage';
+import { getStageIndex, getStageStatus, StageStatusIcon } from './stageProgress';
 
 export type BreakdownStage =
     | 'reading'
@@ -39,24 +40,13 @@ const STAGES: StageConfig[] = [
     { id: 'creating', label: 'Creating scene breakdown' },
 ];
 
-const getStageIndex = (stage: BreakdownStage): number => {
-    return STAGES.findIndex(s => s.id === stage);
-};
-
 export const BreakdownProgress: React.FC<BreakdownProgressProps> = ({
     currentStage,
     isComplete = false,
     genre = 'your genre',
 }) => {
     const { t } = useLanguage();
-    const currentIndex = getStageIndex(currentStage);
-
-    const getStageStatus = (index: number): 'complete' | 'processing' | 'pending' => {
-        if (isComplete) return 'complete';
-        if (index < currentIndex) return 'complete';
-        if (index === currentIndex) return 'processing';
-        return 'pending';
-    };
+    const currentIndex = getStageIndex(STAGES, currentStage);
 
     const getStageLabel = (stage: StageConfig) => {
         if (stage.id === 'aligning') {
@@ -89,7 +79,7 @@ export const BreakdownProgress: React.FC<BreakdownProgressProps> = ({
                 {/* Stage List */}
                 <div className="space-y-0">
                     {STAGES.map((stage, index) => {
-                        const status = getStageStatus(index);
+                        const status = getStageStatus(index, currentIndex, isComplete);
                         return (
                             <motion.div
                                 key={stage.id}
@@ -114,15 +104,7 @@ export const BreakdownProgress: React.FC<BreakdownProgressProps> = ({
                                 {/* Stage Content */}
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-3">
-                                        {status === 'complete' && (
-                                            <CheckCircle2 className="w-5 h-5 text-blue-400" />
-                                        )}
-                                        {status === 'processing' && (
-                                            <Loader2 className="w-5 h-5 text-zinc-400 animate-spin" />
-                                        )}
-                                        {status === 'pending' && (
-                                            <Circle className="w-5 h-5 text-zinc-700" />
-                                        )}
+                                        <StageStatusIcon status={status} sizeClass="w-5 h-5" />
 
                                         <span className={`
                                             font-sans text-sm transition-colors duration-200 ease-out
