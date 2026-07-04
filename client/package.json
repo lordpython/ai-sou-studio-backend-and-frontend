@@ -1,0 +1,24 @@
+{
+  "name": "@studio/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "exports": {
+    "./src/*": "./src/*"
+  },
+  "dependencies": {
+    "@studio/shared": "workspace:*",
+    "xstate": "^5.31.0",
+    "zustand": "^5.0.11"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.2",
+    "@xstate/graph": "^3.0.4",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.5"
+  }
+}

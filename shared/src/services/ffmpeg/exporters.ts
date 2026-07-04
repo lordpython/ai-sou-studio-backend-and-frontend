@@ -13,8 +13,7 @@
  */
 
 import { SongData } from "../../types";
-import { FFmpeg } from "@ffmpeg/ffmpeg";
-import { fetchFile, toBlobURL } from "@ffmpeg/util";
+import type { FFmpeg } from "@ffmpeg/ffmpeg";
 import {
     ExportConfig,
     ProgressCallback,
@@ -226,7 +225,14 @@ export async function exportVideoClientSide(
 
     onProgress({ stage: "loading", progress: 0, message: "Loading FFmpeg Core...", renderedAt: Date.now() });
 
-    const ffmpeg = new FFmpeg();
+    // Lazily import the WASM FFmpeg bindings — these are browser-only and must
+    // not be loaded on the server (where this client-side path is never used).
+    const [{ FFmpeg: FFmpegClass }, { fetchFile, toBlobURL }] = await Promise.all([
+        import("@ffmpeg/ffmpeg"),
+        import("@ffmpeg/util"),
+    ]);
+
+    const ffmpeg = new FFmpegClass();
     const baseURL = "https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm";
 
     try {

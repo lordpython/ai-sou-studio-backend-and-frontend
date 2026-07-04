@@ -1,6 +1,6 @@
 import { useMachine } from '@xstate/react';
-import { exportMachine } from '@studio/shared/src/machines/exportMachine';
-import { exportStateToZustandShape } from '@studio/shared/src/machines/adapters';
+import { exportMachine } from '@studio/client/src/machines/exportMachine';
+import { exportStateToZustandShape } from '@studio/client/src/machines/adapters';
 
 export function ExportPanel() {
   const [snapshot, send] = useMachine(exportMachine, {});
