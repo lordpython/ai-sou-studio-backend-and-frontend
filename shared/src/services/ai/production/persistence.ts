@@ -10,7 +10,7 @@
  * - Session index → tracks available sessions for recovery UI
  */
 
-import { openDB, type IDBPDatabase } from 'idb';
+import type { IDBPDatabase } from 'idb';
 import { ProductionState, StoryModeState, createInitialState } from './types';
 import { agentLogger } from '../../infrastructure/logger';
 
@@ -97,7 +97,12 @@ async function getDB(): Promise<IDBPDatabase> {
     }
     if (dbPromise) return dbPromise;
 
-    dbPromise = openDB(DB_NAME, DB_VERSION, {
+    // Lazy-load `idb` so this module is safe to import on the server / in SSR
+    // (where IndexedDB is unavailable). The dynamic import is only reached in
+    // a browser; on the server getDB() throws IDBUnavailableError above first.
+    dbPromise = (async () => {
+        const { openDB } = await import('idb');
+        return openDB(DB_NAME, DB_VERSION, {
         upgrade(db, oldVersion) {
             log.info(`Upgrading database from v${oldVersion} to v${DB_VERSION}`);
 
@@ -137,6 +142,7 @@ async function getDB(): Promise<IDBPDatabase> {
             dbPromise = null;
         }
     });
+    })();
 
     return dbPromise;
 }

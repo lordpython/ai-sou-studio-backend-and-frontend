@@ -21,6 +21,31 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  client:
+    dependencies:
+      '@studio/shared':
+        specifier: workspace:*
+        version: link:../shared
+      xstate:
+        specifier: ^5.31.0
+        version: 5.31.0
+      zustand:
+        specifier: ^5.0.11
+        version: 5.0.12(@types/react@19.2.14)(react@19.2.5)(use-sync-external-store@1.6.0(react@19.2.5))
+    devDependencies:
+      '@types/node':
+        specifier: ^25.2.2
+        version: 25.6.0
+      '@xstate/graph':
+        specifier: ^3.0.4
+        version: 3.0.4(xstate@5.31.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@types/node@25.6.0)(@vitest/ui@4.1.5)(jsdom@28.1.0)(vite@8.0.10(@types/node@25.6.0)(esbuild@0.27.7)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.4))
+
   frontend:
     dependencies:
       '@capacitor/android':
@@ -80,6 +105,9 @@ importers:
       '@radix-ui/react-tooltip':
         specifier: ^1.2.8
         version: 1.2.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@studio/client':
+        specifier: workspace:*
+        version: link:../client
       '@studio/shared':
         specifier: workspace:*
         version: link:../shared
@@ -222,6 +250,9 @@ importers:
 
   frontend-demo:
     dependencies:
+      '@studio/client':
+        specifier: workspace:*
+        version: link:../client
       '@studio/shared':
         specifier: workspace:*
         version: link:../shared
@@ -7507,7 +7538,7 @@ snapshots:
       sirv: 3.0.2
       tinyglobby: 0.2.16
       tinyrainbow: 3.1.0
-      vitest: 4.1.5(@types/node@25.6.0)(@vitest/ui@4.1.5)(jsdom@28.1.0)(vite@7.3.2(@types/node@25.6.0)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)(yaml@2.8.4))
+      vitest: 4.1.5(@types/node@25.6.0)(@vitest/ui@4.1.5)(jsdom@28.1.0)(vite@8.0.10(@types/node@25.6.0)(esbuild@0.27.7)(jiti@2.6.1)(tsx@4.21.0)(yaml@2.8.4))
 
   '@vitest/utils@4.1.5':
     dependencies:

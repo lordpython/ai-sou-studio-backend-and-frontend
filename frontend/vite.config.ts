@@ -33,8 +33,9 @@ export default defineConfig(({ mode }) => {
   console.log(`[Vite Config] Vertex AI Project: ${vertexProject || "NOT SET"}`);
   console.log(`[Vite Config] Vertex AI Location: ${vertexLocation}`);
 
-  // Path to shared package source
+  // Paths to workspace package sources
   const sharedSrc = path.resolve(__dirname, "../shared/src");
+  const clientSrc = path.resolve(__dirname, "../client/src");
 
   return {
     // Use relative paths for Capacitor mobile builds
@@ -115,6 +116,7 @@ export default defineConfig(({ mode }) => {
         // Workspace package resolution — must come BEFORE everything so it
         // wins over the bare module resolution.
         { find: /^@studio\/shared\/src(.*)$/, replacement: `${sharedSrc}$1` },
+        { find: /^@studio\/client\/src(.*)$/, replacement: `${clientSrc}$1` },
         // Shared package aliases — must come BEFORE the catch-all "@" alias
         // Order matters: Vite uses the first matching alias
         { find: /^@\/services(.*)$/, replacement: `${sharedSrc}/services$1` },
@@ -122,7 +124,7 @@ export default defineConfig(({ mode }) => {
         { find: /^@\/constants(.*)$/, replacement: `${sharedSrc}/constants$1` },
         { find: /^@\/utils(.*)$/, replacement: `${sharedSrc}/utils$1` },
         { find: /^@\/lib(.*)$/, replacement: `${sharedSrc}/lib$1` },
-        { find: /^@\/stores(.*)$/, replacement: `${sharedSrc}/stores$1` },
+        { find: /^@\/stores(.*)$/, replacement: `${clientSrc}/stores$1` },
         { find: /^@\/machines(.*)$/, replacement: `${sharedSrc}/machines$1` },
         // Catch-all: everything else (@/components, @/hooks, etc.) stays in frontend
         { find: "@", replacement: path.resolve(__dirname, ".") },

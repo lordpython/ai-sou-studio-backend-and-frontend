@@ -33,7 +33,7 @@
   "include": [
     "**/*.ts",
     "../shared/src/**/*.d.ts",
-    "../shared/src/vite-env.d.ts"
+    "../shared/src/env.d.ts"
   ],
   "exclude": ["node_modules"]
 }

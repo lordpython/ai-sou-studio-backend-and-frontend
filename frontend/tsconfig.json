@@ -15,6 +15,7 @@
     "baseUrl": ".",
     "paths": {
       "@studio/shared/src/*": ["../shared/src/*"],
+      "@studio/client/src/*": ["../client/src/*"],
       "@/services/*": ["../shared/src/services/*"],
       "@/types/*": ["../shared/src/types/*"],
       "@/types": ["../shared/src/types.ts"],
@@ -22,8 +23,8 @@
       "@/constants/*": ["../shared/src/constants/*"],
       "@/utils/*": ["../shared/src/utils/*"],
       "@/lib/*": ["../shared/src/lib/*"],
-      "@/stores": ["../shared/src/stores/appStore.ts"],
-      "@/stores/*": ["../shared/src/stores/*"],
+      "@/stores": ["../client/src/stores/appStore.ts"],
+      "@/stores/*": ["../client/src/stores/*"],
       "@/machines": ["../shared/src/machines/index.ts"],
       "@/machines/*": ["../shared/src/machines/*"],
       "@/*": ["./*"]
@@ -45,7 +46,8 @@
     "**/*.ts",
     "**/*.tsx",
     "**/*.d.ts",
-    "../shared/src/**/*.ts"
+    "../shared/src/**/*.ts",
+    "../client/src/**/*.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

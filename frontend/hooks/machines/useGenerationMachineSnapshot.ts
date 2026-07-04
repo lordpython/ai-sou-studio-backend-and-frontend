@@ -12,8 +12,8 @@
 import { useSyncExternalStore } from 'react';
 import type { Actor, SnapshotFrom } from 'xstate';
 
-import { useAppStore } from '@studio/shared/src/stores';
-import type { generationMachine } from '@studio/shared/src/machines/generationMachine';
+import { useAppStore } from '@studio/client/src/stores';
+import type { generationMachine } from '@studio/client/src/machines/generationMachine';
 
 type GenerationActor = Actor<typeof generationMachine>;
 type GenerationSnapshot = SnapshotFrom<typeof generationMachine>;

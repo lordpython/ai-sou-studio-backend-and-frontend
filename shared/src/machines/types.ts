@@ -19,7 +19,7 @@
 import type { ContentPlan, NarrationSegment, ValidationResult, Scene, Character } from '../types';
 import type { ProductionState, ProductionProgress } from '../services/ai/production/types';
 import type { ProductionConfig, ProductionStage as OrchestratorProductionStage } from '../services/ai/production/orchestratorTypes';
-import type { GenerationStage, ExportFormat, ExportQuality } from '../stores/appStore';
+import type { GenerationStage, ExportFormat, ExportQuality } from '../types/generation';
 import type { TaskType, TaskState, Task, ExecutionProgress } from '../services/ai/production/parallelExecutionEngine';
 import type { StoryStep, ScreenplayScene, StoryState } from '../types/story';
 import type { ShotlistEntry } from '../types/story';
@@ -53,7 +53,7 @@ export type {
     GenerationStage,
     ExportFormat,
     ExportQuality,
-} from '../stores/appStore';
+} from '../types/generation';
 
 export type {
     TaskType,

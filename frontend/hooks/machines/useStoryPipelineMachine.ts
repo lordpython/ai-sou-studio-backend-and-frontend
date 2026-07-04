@@ -16,7 +16,7 @@
 import { useCallback } from 'react';
 import { useMachine } from '@xstate/react';
 
-import { storyPipelineMachine } from '@studio/shared/src/machines/storyPipelineMachine';
+import { storyPipelineMachine } from '@studio/client/src/machines/storyPipelineMachine';
 import type {
     StoryPipelineStep,
 } from '@studio/shared/src/machines/types';

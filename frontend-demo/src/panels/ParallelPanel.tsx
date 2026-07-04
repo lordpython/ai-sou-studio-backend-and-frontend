@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { createActor } from 'xstate';
-import { parallelEngineMachine } from '@studio/shared/src/machines/parallelEngineMachine';
+import { parallelEngineMachine } from '@studio/client/src/machines/parallelEngineMachine';
 import {
   startTaskActor,
   syncTaskToMachine,
   taskStateFromActor,
   type ParallelTaskActor,
-} from '@studio/shared/src/machines/actors/parallelExecutionAdapter';
+} from '@studio/client/src/machines/actors/parallelExecutionAdapter';
 
 type LogEntry = { ts: string; kind: 'send' | 'event' | 'success' | 'fail'; text: string };
 const nowStamp = () => new Date().toISOString().slice(11, 23);

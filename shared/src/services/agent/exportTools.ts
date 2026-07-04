@@ -14,16 +14,12 @@ import { ExportFinalVideoSchema, ValidateExportSchema, ListExportPresetsSchema }
 const log = exportLogger.child('ExportTools');
 import { ServiceError, ResourceNotFoundError, ValidationError } from "./errors";
 import {
-  exportVideoWithFFmpeg,
-  exportVideoClientSide,
-  isClientSideExportAvailable,
   EXPORT_PRESETS,
   getExportPreset,
   getAllPresetIds,
-  type ExportConfig,
-  type ExportProgress,
   type ExportPresetId,
-} from "../ffmpeg";
+} from "../ffmpeg/exportPresets";
+import type { ExportConfig, ExportProgress } from "../ffmpeg/exportConfig";
 import { SongData, GeneratedImage, VideoSFXPlan, SubtitleItem } from "../../types";
 import { getSubtitles, type SubtitleResult } from "./subtitleTools";
 import { getMixedAudio, type MixedAudioResult } from "./audioMixingTools";
@@ -409,19 +405,20 @@ export const exportFinalVideoTool = tool(
     };
 
     try {
-      // Always prefer server-side export for faster encoding
-      // Fall back to client-side only if server is unavailable
-      const useServerSide = true; // Default to server-side for speed
-      log.info('Using server-side export for faster encoding');
-
       let videoBlob: Blob;
 
-      if (useServerSide) {
+      if (typeof window !== 'undefined') {
+        // Browser: render via the FFmpeg service (canvas frame render + server
+        // encode). Loaded lazily so the WASM/DOM/canvas modules (and the
+        // platform/firebase deps they pull in) are never imported server-side.
+        log.info('Rendering video via browser FFmpeg service');
+        const { exportVideoWithFFmpeg } = await import("../ffmpeg/exporters");
         const exportResult = await exportVideoWithFFmpeg(songData, onProgress, exportConfig);
         videoBlob = exportResult.blob;
       } else {
-        const exportResult = await exportVideoClientSide(songData, onProgress, exportConfig);
-        videoBlob = exportResult.blob;
+        // Server / non-browser: rendering is unavailable. Throw so the caller
+        // falls back to the asset bundle (handled by the catch below).
+        throw new Error("Video rendering is only available in the browser.");
       }
 
       // Create download URL

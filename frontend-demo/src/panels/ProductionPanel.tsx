@@ -4,7 +4,7 @@ import {
   syncProgressToMachine,
   imperativeStageFromActor,
   type ProductionPipelineActor,
-} from '@studio/shared/src/machines/actors/productionPipelineAdapter';
+} from '@studio/client/src/machines/actors/productionPipelineAdapter';
 import type { ProductionProgress } from '@studio/shared/src/services/ai/production/types';
 
 type LogEntry = { ts: string; kind: 'send' | 'event' | 'success' | 'fail'; text: string };

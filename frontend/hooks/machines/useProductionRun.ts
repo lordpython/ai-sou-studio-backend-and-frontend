@@ -15,10 +15,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMachine } from '@xstate/react';
 import { type Actor, createActor } from 'xstate';
 
-import { sseClientMachine } from '@studio/shared/src/machines/sseClientMachine';
-import { productionPipelineMachine } from '@studio/shared/src/machines/productionPipelineMachine';
-import { createSSEConnectionLogic } from '@studio/shared/src/machines/actors/sseConnectionActor';
-import { sseEventToActorEvent } from '@studio/shared/src/machines/adapters';
+import { sseClientMachine } from '@studio/client/src/machines/sseClientMachine';
+import { productionPipelineMachine } from '@studio/client/src/machines/productionPipelineMachine';
+import { createSSEConnectionLogic } from '@studio/client/src/machines/actors/sseConnectionActor';
+import { sseEventToActorEvent } from '@studio/client/src/machines/adapters';
 import {
     startProductionRun,
     type ProductionEvent,

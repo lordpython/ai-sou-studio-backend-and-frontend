@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@studio/client": "workspace:*",
     "@studio/shared": "workspace:*",
     "@xstate/react": "^6.1.0",
     "react": "^19.2.0",
