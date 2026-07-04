@@ -6,8 +6,8 @@
 import { useSyncExternalStore } from 'react';
 import type { Actor, SnapshotFrom } from 'xstate';
 
-import { useAppStore } from '@studio/shared/src/stores';
-import type { exportMachine } from '@studio/shared/src/machines/exportMachine';
+import { useAppStore } from '@studio/client/src/stores';
+import type { exportMachine } from '@studio/client/src/machines/exportMachine';
 
 type ExportActor = Actor<typeof exportMachine>;
 type ExportSnapshot = SnapshotFrom<typeof exportMachine>;

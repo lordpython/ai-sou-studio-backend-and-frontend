@@ -3,7 +3,7 @@ import { createActor, setup } from 'xstate';
 import {
   createPersistenceLogic,
   DEFAULT_PERSISTENCE_DEBOUNCE_MS,
-} from '@studio/shared/src/machines/actors/persistenceActor';
+} from '@studio/client/src/machines/actors/persistenceActor';
 import type { ProductionState } from '@studio/shared/src/services/ai/production/types';
 
 interface LogEntry { ts: string; kind: 'send' | 'success' | 'fail' | 'event'; text: string }

@@ -1,6 +1,7 @@
 packages:
   - shared
   - server
+  - client
   - frontend
   - frontend-demo
 

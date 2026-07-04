@@ -19,7 +19,8 @@
     "types": ["vite/client"],
     "baseUrl": ".",
     "paths": {
-      "@studio/shared/src/*": ["../shared/src/*"]
+      "@studio/shared/src/*": ["../shared/src/*"],
+      "@studio/client/src/*": ["../client/src/*"]
     }
   },
   "include": ["src"]

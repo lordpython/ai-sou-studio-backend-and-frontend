@@ -12,3 +12,4 @@ export * from './pipeline';
 export * from './audio';
 export * from './layout';
 export * from './assembly';
+export * from './generation';

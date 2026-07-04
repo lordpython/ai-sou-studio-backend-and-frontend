@@ -357,7 +357,20 @@ export function createEnhancementExportSubagent(apiKey: string): Subagent {
         temperature: 0.2, // Low temperature for precise export
       });
 
-      const modelWithTools = model.bindTools(enhancementExportTools);
+      let stageComplete = false;
+      let completionMessage = "";
+      let verifiedSessionId = "";
+
+      const reportExportCompleteTool = createStageCompletionTool(
+        SubagentName.ENHANCEMENT_EXPORT,
+        REPORT_EXPORT_COMPLETE,
+        "Call ONCE when the video has been exported. Verifies the export result was actually written before accepting completion.",
+        (_llmSessionId) => context.sessionId || "",
+        (message, sessionId) => { stageComplete = true; completionMessage = message; verifiedSessionId = sessionId; }
+      );
+
+      const allTools = [...enhancementExportTools, reportExportCompleteTool];
+      const modelWithTools = model.bindTools(allTools);
 
       // CRITICAL: Inject sessionId into the instruction so the AI knows what to use
       // Also remind about cloud upload availability based on environment
@@ -402,43 +415,20 @@ ${cloudUploadReminder}`;
 
         // Check if model wants to use tools
         if (!response.tool_calls || response.tool_calls.length === 0) {
-          // No tool calls - check if export is complete
-          const content = response.content as string;
-
-          // Accept multiple completion patterns
-          const isComplete = content.includes("Export complete") &&
-            (content.includes("Format:") || content.includes("available locally"));
-
-          if (isComplete) {
-            const duration = Date.now() - startTime;
-
-            context.onProgress?.({
-              stage: "export_complete",
-              message: "Export completed successfully",
-              isComplete: false,
-              success: true,
-            });
-
-            return {
-              success: true,
-              sessionId: context.sessionId || "",
-              completedStage: SubagentName.ENHANCEMENT_EXPORT,
-              duration,
-              message: content,
-            };
-          }
-
-          // Model finished without completing export
-          log.warn(" Model finished without completion signal:", content);
-          continue; // Give model another chance
+          // Completion is only accepted via report_export_complete — nudge and
+          // give the model another chance rather than string-matching free text.
+          log.warn(" Model produced no tool calls without reporting completion");
+          continue;
         }
 
         // Execute tool calls
         for (const toolCall of response.tool_calls) {
           const toolName = toolCall.name;
 
-          // Check if tool was already completed (prevent duplicate expensive operations)
-          if (completedTools.has(toolName)) {
+          // Check if tool was already completed (prevent duplicate expensive operations).
+          // report_export_complete is exempt: it's cheap to re-verify, and caching a
+          // failed verification as "already done" would wrongly block a legitimate retry.
+          if (toolName !== REPORT_EXPORT_COMPLETE && completedTools.has(toolName)) {
             log.info(` Tool ${toolName} already completed, returning cached result`);
             messages.push(
               new ToolMessage({
@@ -460,7 +450,7 @@ ${cloudUploadReminder}`;
             isComplete: false,
           });
 
-          const tool = enhancementExportTools.find(t => t.name === toolName);
+          const tool = allTools.find(t => t.name === toolName);
 
           // Graceful handling for missing tools (instead of throwing)
           if (!tool) {
@@ -485,7 +475,7 @@ ${cloudUploadReminder}`;
                   success: false,
                   error: errorMessage,
                   suggestion: isCloudUpload
-                    ? "The export workflow is complete. Report completion with the video details. Say: Export complete. Format: [format]. Size: [size] MB. Duration: [duration] s. Video available locally."
+                    ? "The export workflow is complete. Call report_export_complete with the sessionId and a summary: Export complete. Format: [format]. Size: [size] MB. Duration: [duration] s. Video available locally."
                     : "Check tool availability and try an alternative approach."
                 }),
                 tool_call_id: toolCall.id || "",
@@ -534,6 +524,25 @@ ${cloudUploadReminder}`;
               })
             );
           }
+        }
+
+        if (stageComplete) {
+          const duration = Date.now() - startTime;
+
+          context.onProgress?.({
+            stage: "export_complete",
+            message: "Export completed successfully",
+            isComplete: false,
+            success: true,
+          });
+
+          return {
+            success: true,
+            sessionId: verifiedSessionId,
+            completedStage: SubagentName.ENHANCEMENT_EXPORT,
+            duration,
+            message: completionMessage,
+          };
         }
       }
 

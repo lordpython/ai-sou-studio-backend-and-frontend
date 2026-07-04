@@ -4,7 +4,7 @@ import {
   createSSEConnectionLogic,
   type EventSourceLike,
   type EventSourceFactory,
-} from '@studio/shared/src/machines/actors/sseConnectionActor';
+} from '@studio/client/src/machines/actors/sseConnectionActor';
 import type { ProductionEvent } from '@studio/shared/src/services/ai/production/productionApi';
 
 interface LogEntry { ts: string; kind: 'send' | 'event' | 'success' | 'fail'; text: string }

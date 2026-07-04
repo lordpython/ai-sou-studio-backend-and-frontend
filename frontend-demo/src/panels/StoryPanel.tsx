@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useMachine } from '@xstate/react';
-import { storyPipelineMachine } from '@studio/shared/src/machines/storyPipelineMachine';
+import { storyPipelineMachine } from '@studio/client/src/machines/storyPipelineMachine';
 import {
   runStoryPipeline,
   type StoryServices,
   type StoryRepositoryReader,
-} from '@studio/shared/src/services/ai/production/storyOrchestrator';
+} from '@studio/client/src/services/ai/production/storyOrchestrator';
 import type { StoryToolResult } from '@studio/shared/src/services/ai/production/storyService';
 import type { StoryModeState } from '@studio/shared/src/services/ai/production/types';
 

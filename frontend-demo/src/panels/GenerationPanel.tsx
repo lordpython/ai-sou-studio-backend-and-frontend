@@ -1,6 +1,6 @@
 import { useMachine } from '@xstate/react';
-import { generationMachine } from '@studio/shared/src/machines/generationMachine';
-import { generationStateToZustandShape } from '@studio/shared/src/machines/adapters';
+import { generationMachine } from '@studio/client/src/machines/generationMachine';
+import { generationStateToZustandShape } from '@studio/client/src/machines/adapters';
 
 export function GenerationPanel() {
   const [snapshot, send] = useMachine(generationMachine, {});

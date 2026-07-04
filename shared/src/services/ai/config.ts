@@ -16,7 +16,7 @@ export const AI_CONFIG = {
    */
   rag: {
     // Enable/disable RAG feature
-    enabled: import.meta.env.VITE_ENABLE_RAG !== 'false',
+    enabled: import.meta.env?.VITE_ENABLE_RAG !== 'false',
     
     // Maximum number of documents to retrieve per query
     maxDocuments: 3,
@@ -33,7 +33,7 @@ export const AI_CONFIG = {
    */
   semanticMemory: {
     // Enable/disable semantic memory feature
-    enabled: import.meta.env.VITE_ENABLE_SEMANTIC_MEMORY !== 'false',
+    enabled: import.meta.env?.VITE_ENABLE_SEMANTIC_MEMORY !== 'false',
     
     // Maximum number of interactions to store
     maxInteractions: 1000,
@@ -50,7 +50,7 @@ export const AI_CONFIG = {
    */
   entityMemory: {
     // Enable/disable entity memory feature
-    enabled: import.meta.env.VITE_ENABLE_ENTITY_MEMORY !== 'false',
+    enabled: import.meta.env?.VITE_ENABLE_ENTITY_MEMORY !== 'false',
     
     // Thresholds for expertise level classification
     expertiseThresholds: {
@@ -68,16 +68,16 @@ export const AI_CONFIG = {
    */
   observability: {
     // Enable/disable LangSmith tracing (requires API key)
-    enabled: !!import.meta.env.VITE_LANGSMITH_API_KEY,
+    enabled: !!import.meta.env?.VITE_LANGSMITH_API_KEY,
     
     // LangSmith API key
-    apiKey: import.meta.env.VITE_LANGSMITH_API_KEY,
+    apiKey: import.meta.env?.VITE_LANGSMITH_API_KEY,
     
     // LangSmith project name
-    project: import.meta.env.VITE_LANGSMITH_PROJECT || 'lyriclens-agent',
+    project: import.meta.env?.VITE_LANGSMITH_PROJECT || 'lyriclens-agent',
     
     // Enable verbose logging
-    verbose: import.meta.env.DEV,
+    verbose: import.meta.env?.DEV,
   },
 
   /**

@@ -148,7 +148,7 @@ IMPORTANT:
  * Initialize Gemini model for shot breakdown
  */
 function getGeminiModel() {
-    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+    const apiKey = import.meta.env?.VITE_GEMINI_API_KEY ?? process.env.VITE_GEMINI_API_KEY;
     if (!apiKey) {
         throw new Error('VITE_GEMINI_API_KEY is required for shot breakdown');
     }

@@ -147,13 +147,9 @@ export {
 } from "./storyService";
 
 // --- Story Pipeline Orchestrator (Phase 5 step 1) ---
-export {
-    runStoryPipeline,
-    type StoryServices,
-    type StoryRepositoryReader,
-    type RunStoryPipelineInput,
-    type RunStoryPipelineResult,
-} from "./storyOrchestrator";
+// NOTE: runStoryPipeline moved to @studio/client (it drives the client-only
+// storyPipelineMachine). Import it from @studio/client/src/services/ai/
+// production/storyOrchestrator instead.
 
 // --- Re-exports from external modules ---
 export {
