@@ -18,8 +18,8 @@
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "express-rate-limit": "^8.3.2",
-    "langsmith": "^0.4.8",
-    "multer": "^2.0.2",
+    "langsmith": "^0.6.0",
+    "multer": "^2.2.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {

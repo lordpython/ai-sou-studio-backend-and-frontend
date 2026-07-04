@@ -10,6 +10,47 @@ const importLog = createLogger('Import');
 const router = Router();
 
 /**
+ * Returns true if the hostname points at a loopback, link-local, private, or
+ * otherwise internal address that should never be reachable via a user-supplied
+ * download URL (SSRF hardening).
+ */
+function isPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '::' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.local')
+  ) {
+    return true;
+  }
+
+  // IPv4 private / loopback / link-local / metadata ranges
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 10) return true;
+    if (a === 127) return true;
+    if (a === 0) return true;
+    if (a === 169 && b === 254) return true; // link-local incl. 169.254.169.254
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // carrier-grade NAT
+  }
+
+  // IPv6 unique-local (fc00::/7) and link-local (fe80::/10)
+  if (/^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Import from YouTube
  * Downloads audio from a YouTube URL using yt-dlp and streams it back.
  */
@@ -21,11 +62,23 @@ router.post('/youtube', async (req: Request, res: Response) => {
     return;
   }
 
-  // Basic URL validation
+  // Validate URL: only allow http(s) and reject internal/private hosts to
+  // prevent SSRF via yt-dlp pointed at localhost/metadata/private ranges.
+  let parsedUrl: URL;
   try {
-    new URL(url);
+    parsedUrl = new URL(url);
   } catch {
     res.status(400).json({ error: 'Invalid URL' });
+    return;
+  }
+
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+    res.status(400).json({ error: 'URL must use http or https' });
+    return;
+  }
+
+  if (isPrivateHost(parsedUrl.hostname)) {
+    res.status(400).json({ error: 'URL host is not allowed' });
     return;
   }
 
@@ -46,6 +99,9 @@ router.post('/youtube', async (req: Request, res: Response) => {
     '--audio-format', 'mp3',
     '--audio-quality', '0',
     '-o', outputTemplate,
+    // `--` terminates option parsing so a URL beginning with `-` cannot be
+    // interpreted as a yt-dlp flag (argument injection).
+    '--',
     url
   ];
 
