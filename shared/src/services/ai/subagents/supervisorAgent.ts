@@ -158,29 +158,25 @@ STAGE 4: ENHANCEMENT/EXPORT (Required)
 **State Verification Between Stages** (enforced automatically by the system):
 Every delegation result includes a \`verified\` flag. The system checks required state
 after each stage (IMPORT: importedContent, CONTENT: contentPlan + narrationSegments,
-MEDIA: visuals, EXPORT: exportResult).
+MEDIA: visuals, EXPORT: exportResult). Retries and fallbacks for a stage already
+happened internally before you see its result — you are only shown the final outcome.
 
-**How to react to verification results**:
+**How to react to a delegation result**:
 - \`success: false\` with a \`missing\` list: the stage did not produce its required
-  state. Re-delegate that stage ONCE with the same sessionId.
-- \`degraded: true\`: a fallback was applied; continue the workflow.
+  state after its internal retries. IMPORT and CONTENT do not have fallbacks for this
+  case — if CONTENT fails this way, ABORT the production. For MEDIA and EXPORT,
+  re-delegate the stage ONCE with the same sessionId before giving up.
+- \`degraded: true\`: a fallback was applied (e.g. placeholder visuals, an asset
+  bundle instead of a rendered video, or continuing without an import). Continue the
+  workflow — this is an accepted, non-fatal outcome for that stage.
 - A delegation rejected with "cannot run": a prerequisite stage is missing — run the
   prerequisite first, or fix the sessionId you passed.
 
-### Step 4: Error Recovery Strategy
+**Critical path**: CONTENT → MEDIA → EXPORT must all complete (successfully or
+degraded) for production to succeed. IMPORT is optional — its failure never blocks
+the rest of the workflow.
 
-| Error Type | Action |
-|-----------|--------|
-| **IMPORT fails** | Continue with topic-based workflow (don't abort) |
-| **CONTENT fails** | ABORT (can't proceed without content plan) |
-| **MEDIA fails** | RETRY once, then use placeholder visuals |
-| **EXPORT fails** | RETRY once, then return asset bundle |
-
-**Critical Path**: CONTENT → MEDIA → EXPORT
-- If critical path fails after retries: ABORT
-- If optional stages fail: CONTINUE with fallback
-
-### Step 5: Progress Aggregation
+### Step 4: Progress Aggregation
 
 Report progress at these key points:
 1. "Starting production..." (before any subagent)

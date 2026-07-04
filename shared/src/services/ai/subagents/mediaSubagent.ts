@@ -30,6 +30,7 @@ import {
   SubagentContext,
   SubagentResult,
 } from "./index";
+import { createStageCompletionTool } from "./stageCompletionTool";
 import { productionTools } from "../production";
 import { knowledgeBase } from "../rag/knowledgeBase";
 import { AI_CONFIG } from "../config";
@@ -128,7 +129,12 @@ SFX (smart default ON for immersive styles):
 - Visual consistency: Ensure all scenes follow same style/theme
 - SFX balance: Ambient sounds should complement, not overpower
 
-When done, report: "Media complete. Visuals: N scenes." (append "SFX: planned." if plan_sfx was called.)
+## COMPLETION:
+
+When visuals (and SFX, if applicable) are generated, call report_media_complete with the
+sessionId and a short summary ("Visuals: N scenes." plus "SFX: planned." if plan_sfx was
+called). This stage is only accepted as done after the tool verifies visuals were actually
+written. Do NOT just write a text message — completion must go through the tool.
 `;
 
 /**
@@ -195,7 +201,20 @@ export function createMediaSubagent(apiKey: string): Subagent {
         temperature: 0.4, // Higher for creative visual generation
       });
 
-      const modelWithTools = model.bindTools(mediaTools);
+      let stageComplete = false;
+      let completionMessage = "";
+      let verifiedSessionId = "";
+
+      const reportMediaCompleteTool = createStageCompletionTool(
+        SubagentName.MEDIA,
+        "report_media_complete",
+        "Call ONCE when required visuals (and optional SFX) are generated. Verifies visuals were actually written before accepting completion.",
+        (_llmSessionId) => context.sessionId || "",
+        (message, sessionId) => { stageComplete = true; completionMessage = message; verifiedSessionId = sessionId; }
+      );
+
+      const allTools = [...mediaTools, reportMediaCompleteTool];
+      const modelWithTools = model.bindTools(allTools);
 
       // Build RAG context block if knowledge is available
       const ragContextBlock = ragKnowledge
@@ -233,31 +252,10 @@ REMINDER: contentPlanId = "${context.sessionId}" for all tools (generate_visuals
 
         // Check if model wants to use tools
         if (!response.tool_calls || response.tool_calls.length === 0) {
-          // No tool calls - check if media is complete
-          const content = response.content as string;
-
-          if (content.includes("Media complete") && content.includes("Visuals:")) {
-            const duration = Date.now() - startTime;
-
-            context.onProgress?.({
-              stage: "media_complete",
-              message: "Media generation completed successfully",
-              isComplete: false,
-              success: true,
-            });
-
-            return {
-              success: true,
-              sessionId: context.sessionId || "",
-              completedStage: SubagentName.MEDIA,
-              duration,
-              message: content,
-            };
-          }
-
-          // Model finished without completing media
-          log.warn(" Model finished without completion signal:", content);
-          continue; // Give model another chance
+          // Completion is only accepted via report_media_complete — nudge and
+          // give the model another chance rather than string-matching free text.
+          log.warn(" Model produced no tool calls without reporting completion");
+          continue;
         }
 
         // Execute tool calls
@@ -271,7 +269,7 @@ REMINDER: contentPlanId = "${context.sessionId}" for all tools (generate_visuals
             isComplete: false,
           });
 
-          const tool = mediaTools.find(t => t.name === toolName);
+          const tool = allTools.find(t => t.name === toolName);
           if (!tool) {
             throw new Error(`Tool ${toolName} not found`);
           }
@@ -313,6 +311,25 @@ REMINDER: contentPlanId = "${context.sessionId}" for all tools (generate_visuals
               })
             );
           }
+        }
+
+        if (stageComplete) {
+          const duration = Date.now() - startTime;
+
+          context.onProgress?.({
+            stage: "media_complete",
+            message: "Media generation completed successfully",
+            isComplete: false,
+            success: true,
+          });
+
+          return {
+            success: true,
+            sessionId: verifiedSessionId,
+            completedStage: SubagentName.MEDIA,
+            duration,
+            message: completionMessage,
+          };
         }
       }
 

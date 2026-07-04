@@ -31,6 +31,7 @@ import {
   SubagentContext,
   SubagentResult,
 } from "./index";
+import { createStageCompletionTool } from "./stageCompletionTool";
 import { productionTools, initializeProductionSession } from "../production";
 import { productionRepository } from "../production/repositories";
 import { knowledgeBase } from "../rag/knowledgeBase";
@@ -158,9 +159,14 @@ WORKFLOW:
 4. Call narrate_scenes
 5. Call validate_plan
 6. If needed: adjust_timing → validate_plan again
-7. Report completion with quality score
+7. Call report_content_complete with the sessionId and a summary (score, scene count, duration)
 
-When done, report: "Content complete. Score: X/100. Scenes: N. Duration: Xs."
+## COMPLETION:
+
+When the content plan and narration are ready, call report_content_complete with the
+sessionId and a short summary (quality score, scene count, duration). This stage is
+only accepted as done after the tool verifies contentPlan and narrationSegments were
+actually written. Do NOT just write a text message — completion must go through the tool.
 `;
 
 /**
@@ -217,7 +223,20 @@ export function createContentSubagent(apiKey: string): Subagent {
         temperature: 0.3, // Balance creativity with consistency
       });
 
-      const modelWithTools = model.bindTools(contentTools);
+      let stageComplete = false;
+      let completionMessage = "";
+      let verifiedSessionId = "";
+
+      const reportContentCompleteTool = createStageCompletionTool(
+        SubagentName.CONTENT,
+        "report_content_complete",
+        "Call ONCE when the content plan, narration, and quality validation are done. Verifies contentPlan and narrationSegments were actually written before accepting completion.",
+        (llmSessionId) => context.sessionId || currentSessionId || llmSessionId,
+        (message, sessionId) => { stageComplete = true; completionMessage = message; verifiedSessionId = sessionId; }
+      );
+
+      const allTools = [...contentTools, reportContentCompleteTool];
+      const modelWithTools = model.bindTools(allTools);
 
       // Build enhanced instruction with RAG knowledge context
         const sessionInstruction = context.sessionId
@@ -270,32 +289,11 @@ export function createContentSubagent(apiKey: string): Subagent {
 
         // Check if model wants to use tools
         if (!response.tool_calls || response.tool_calls.length === 0) {
-          // No tool calls - check if content is complete
+          // Completion is only accepted via report_content_complete — nudge and
+          // give the model another chance rather than string-matching free text.
           hadRealWork = true;
-          const content = response.content as string;
-
-          if (content.includes("Content complete") && content.includes("Score:")) {
-            const duration = Date.now() - startTime;
-
-            context.onProgress?.({
-              stage: "content_complete",
-              message: "Content creation completed successfully",
-              isComplete: false,
-              success: true,
-            });
-
-            return {
-              success: true,
-              sessionId: context.sessionId || currentSessionId || "",
-              completedStage: SubagentName.CONTENT,
-              duration,
-              message: content,
-            };
-          }
-
-          // Model finished without completing content
-          log.warn(" Model finished without completion signal:", content);
-          continue; // Give model another chance
+          log.warn(" Model produced no tool calls without reporting completion");
+          continue;
         }
 
         // Execute tool calls
@@ -309,7 +307,7 @@ export function createContentSubagent(apiKey: string): Subagent {
             isComplete: false,
           });
 
-          const tool = contentTools.find(t => t.name === toolName);
+          const tool = allTools.find(t => t.name === toolName);
           if (!tool) {
             throw new Error(`Tool ${toolName} not found`);
           }
@@ -419,6 +417,25 @@ export function createContentSubagent(apiKey: string): Subagent {
 
         // Only count iteration if real work happened (not just dedup-guarded calls)
         if (hadRealWork) iteration++;
+
+        if (stageComplete) {
+          const duration = Date.now() - startTime;
+
+          context.onProgress?.({
+            stage: "content_complete",
+            message: "Content creation completed successfully",
+            isComplete: false,
+            success: true,
+          });
+
+          return {
+            success: true,
+            sessionId: verifiedSessionId,
+            completedStage: SubagentName.CONTENT,
+            duration,
+            message: completionMessage,
+          };
+        }
       }
 
       // Iteration limit reached

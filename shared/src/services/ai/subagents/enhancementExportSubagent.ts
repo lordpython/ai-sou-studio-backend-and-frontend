@@ -33,7 +33,10 @@ import {
   SubagentContext,
   SubagentResult,
 } from "./index";
+import { createStageCompletionTool } from "./stageCompletionTool";
 import { productionTools } from "../production";
+
+const REPORT_EXPORT_COMPLETE = "report_export_complete";
 
 // Environment detection - cloud upload only available in Node.js
 const isNode = typeof window === 'undefined';
@@ -145,7 +148,7 @@ const BROWSER_WORKFLOW_SECTION = `
 1. Call mix_audio_tracks({ contentPlanId: "YOUR_SESSIONID" })
 2. Call generate_subtitles({ contentPlanId: "YOUR_SESSIONID" })
 3. Call export_final_video({ contentPlanId: "YOUR_SESSIONID" })
-4. DONE - Report completion immediately
+4. Call report_export_complete({ sessionId: "YOUR_SESSIONID", message: "..." })
 
 ### Enhanced Workflow (With Post-Processing):
 1. If user wants background removal: Call remove_background for each scene
@@ -153,7 +156,7 @@ const BROWSER_WORKFLOW_SECTION = `
 3. Call mix_audio_tracks
 4. Call generate_subtitles
 5. Call export_final_video
-6. DONE - Report completion immediately
+6. Call report_export_complete({ sessionId: "YOUR_SESSIONID", message: "..." })
 
 ## EXAMPLES:
 
@@ -162,14 +165,14 @@ const BROWSER_WORKFLOW_SECTION = `
 1. mix_audio_tracks({ contentPlanId: "<SESSION_ID>" })
 2. generate_subtitles({ contentPlanId: "<SESSION_ID>" })
 3. export_final_video({ contentPlanId: "<SESSION_ID>", format: "mp4" })
-4. Report: "Export complete. Format: mp4. Size: X MB. Duration: Y s. Video available locally."
+4. report_export_complete({ sessionId: "<SESSION_ID>", message: "Export complete. Format: mp4. Size: X MB. Duration: Y s. Video available locally." })
 \`\`\`
 
 **Example 2**: Export with custom aspect ratio (sessionId="<SESSION_ID>")
 \`\`\`
 1. mix_audio_tracks({ contentPlanId: "<SESSION_ID>" })
 2. export_final_video({ contentPlanId: "<SESSION_ID>", format: "mp4", aspectRatio: "9:16" })
-3. Report: "Export complete. Format: mp4. Size: X MB. Duration: Y s. Video available locally."
+3. report_export_complete({ sessionId: "<SESSION_ID>", message: "Export complete. Format: mp4. Size: X MB. Duration: Y s. Video available locally." })
 \`\`\`
 `;
 
@@ -184,6 +187,7 @@ const NODE_WORKFLOW_SECTION = `
 2. Call generate_subtitles({ contentPlanId: "YOUR_SESSIONID" })
 3. Call export_final_video({ contentPlanId: "YOUR_SESSIONID" })
 4. Optionally: upload_production_to_cloud({ contentPlanId: "YOUR_SESSIONID" })
+5. Call report_export_complete({ sessionId: "YOUR_SESSIONID", message: "..." })
 
 ### Enhanced Workflow (With Post-Processing):
 1. If user wants background removal: Call remove_background for each scene
@@ -192,6 +196,7 @@ const NODE_WORKFLOW_SECTION = `
 4. Call generate_subtitles
 5. Call export_final_video
 6. Optionally: upload_production_to_cloud
+7. Call report_export_complete({ sessionId: "YOUR_SESSIONID", message: "..." })
 
 ## EXAMPLES:
 
@@ -200,6 +205,7 @@ const NODE_WORKFLOW_SECTION = `
 1. mix_audio_tracks({ contentPlanId: "<SESSION_ID>" })
 2. generate_subtitles({ contentPlanId: "<SESSION_ID>" })
 3. export_final_video({ contentPlanId: "<SESSION_ID>", format: "mp4" })
+4. report_export_complete({ sessionId: "<SESSION_ID>", message: "..." })
 \`\`\`
 
 **Example 2**: Export with custom aspect ratio and cloud upload (sessionId="<SESSION_ID>")
@@ -207,6 +213,7 @@ const NODE_WORKFLOW_SECTION = `
 1. mix_audio_tracks({ contentPlanId: "<SESSION_ID>" })
 2. export_final_video({ contentPlanId: "<SESSION_ID>", format: "mp4", aspectRatio: "9:16" })
 3. upload_production_to_cloud({ contentPlanId: "<SESSION_ID>" })
+4. report_export_complete({ sessionId: "<SESSION_ID>", message: "..." })
 \`\`\`
 `;
 
@@ -242,8 +249,11 @@ If export_final_video fails:
  */
 const BROWSER_COMPLETION = `
 ## COMPLETION:
-When export_final_video succeeds, immediately report:
-"Export complete. Format: [format]. Size: [size] MB. Duration: [duration] s. Video available locally (cloud upload not available in browser)."
+When export_final_video succeeds, call report_export_complete with the sessionId and a
+summary message: "Export complete. Format: [format]. Size: [size] MB. Duration: [duration] s.
+Video available locally (cloud upload not available in browser)." This stage is only
+accepted as done after the tool verifies the export result was actually written. Do NOT
+just write a text message — completion must go through the tool.
 
 Do NOT attempt any cloud upload operations after this.
 `;
@@ -253,8 +263,11 @@ Do NOT attempt any cloud upload operations after this.
  */
 const NODE_COMPLETION = `
 ## COMPLETION:
-When done, report: "Export complete. Format: X. Size: Y MB. Duration: Z s."
-If cloud upload was performed, include the GCS path in your report.
+When done, call report_export_complete with the sessionId and a summary message:
+"Export complete. Format: X. Size: Y MB. Duration: Z s." If cloud upload was performed,
+include the GCS path in the message. This stage is only accepted as done after the tool
+verifies the export result was actually written. Do NOT just write a text message —
+completion must go through the tool.
 `;
 
 

@@ -26,6 +26,7 @@ import {
   SubagentContext,
   SubagentResult,
 } from "./index";
+import { createStageCompletionTool } from "./stageCompletionTool";
 import { importTools } from "../../agent/importTools";
 
 /**
@@ -57,7 +58,7 @@ WORKFLOW:
 1. Identify source type (YouTube URL vs audio file)
 2. Call appropriate tool
 3. Verify transcript quality
-4. Report success with transcript preview
+4. Call report_import_complete with the EXACT sessionId from the tool's result and a transcript preview
 
 CONSTRAINTS:
 - Must return valid transcript (non-empty)
@@ -69,7 +70,12 @@ QUALITY STANDARDS:
 - Word-level timing required for lip sync
 - Report any audio quality issues
 
-When done, report: "Import complete. Transcript: [first 100 chars]..."
+## COMPLETION:
+
+When the transcript is ready, call report_import_complete with the EXACT sessionId
+returned by import_youtube_content or transcribe_audio_file (never invent one) and a
+short summary (e.g. the first 100 characters of the transcript). Do NOT just write a
+text message — completion must go through the tool.
 `;
 
 /**
@@ -100,7 +106,24 @@ export function createImportSubagent(apiKey: string): Subagent {
         temperature: 0.1, // Low temperature for consistent extraction
       });
 
-      const modelWithTools = model.bindTools(importTools);
+      let stageComplete = false;
+      let completionMessage = "";
+      let verifiedSessionId = "";
+
+      // Import has no context.sessionId to trust (it's always null at this
+      // stage — the import tool itself mints the sessionId). Unlike media/
+      // export, we must trust whatever the LLM extracted from that tool's
+      // JSON result.
+      const reportImportCompleteTool = createStageCompletionTool(
+        SubagentName.IMPORT,
+        "report_import_complete",
+        "Call ONCE when the transcript is ready. Pass the EXACT sessionId returned by import_youtube_content or transcribe_audio_file. Verifies the imported content before accepting completion.",
+        (llmSessionId) => llmSessionId,
+        (message, sessionId) => { stageComplete = true; completionMessage = message; verifiedSessionId = sessionId; }
+      );
+
+      const allTools = [...importTools, reportImportCompleteTool];
+      const modelWithTools = model.bindTools(allTools);
 
       // Initialize messages
       const messages: (SystemMessage | HumanMessage | AIMessage | ToolMessage)[] = [
@@ -126,30 +149,9 @@ export function createImportSubagent(apiKey: string): Subagent {
 
         // Check if model wants to use tools
         if (!response.tool_calls || response.tool_calls.length === 0) {
-          // No tool calls - check if import is complete
-          const content = response.content as string;
-
-          if (content.includes("Import complete") || content.includes("Transcript:")) {
-            const duration = Date.now() - startTime;
-
-            context.onProgress?.({
-              stage: "import_complete",
-              message: "Import completed successfully",
-              isComplete: false,
-              success: true,
-            });
-
-            return {
-              success: true,
-              sessionId: context.sessionId || "",
-              completedStage: SubagentName.IMPORT,
-              duration,
-              message: content,
-            };
-          }
-
-          // Model finished without completing import
-          throw new Error("Import subagent finished without completing import task");
+          // Completion is only accepted via report_import_complete — the model
+          // stopping without calling it is treated the same as before: fatal.
+          throw new Error("Import subagent finished without calling report_import_complete");
         }
 
         // Execute tool calls
@@ -163,7 +165,7 @@ export function createImportSubagent(apiKey: string): Subagent {
             isComplete: false,
           });
 
-          const tool = importTools.find(t => t.name === toolName);
+          const tool = allTools.find(t => t.name === toolName);
           if (!tool) {
             throw new Error(`Tool ${toolName} not found`);
           }
@@ -206,6 +208,25 @@ export function createImportSubagent(apiKey: string): Subagent {
               })
             );
           }
+        }
+
+        if (stageComplete) {
+          const duration = Date.now() - startTime;
+
+          context.onProgress?.({
+            stage: "import_complete",
+            message: "Import completed successfully",
+            isComplete: false,
+            success: true,
+          });
+
+          return {
+            success: true,
+            sessionId: verifiedSessionId,
+            completedStage: SubagentName.IMPORT,
+            duration,
+            message: completionMessage,
+          };
         }
       }
 

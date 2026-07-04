@@ -149,53 +149,56 @@ export interface RecoveryStrategy {
 }
 
 /**
+ * Recovery policy per subagent — the single source of truth for retry/fallback
+ * behavior. Previously this table was duplicated as prose in the supervisor
+ * prompt (and drifted from it — e.g. the prompt said "RETRY once" while this
+ * table has always retried twice). The prompt now only tells the LLM how to
+ * react to the *result* of a delegation (see SUPERVISOR_AGENT_PROMPT's
+ * "How to react to verification results" section); it no longer restates
+ * these numbers, so there is nothing left to drift.
+ */
+const RECOVERY_TABLE: Record<SubagentName, RecoveryStrategy> = {
+  [SubagentName.IMPORT]: {
+    // Import is optional - can continue without it
+    continueOnFailure: true,
+    maxRetries: 2,
+    initialDelayMs: 1000,
+    fallbackAction: "Use topic-based workflow instead of import",
+  },
+  [SubagentName.CONTENT]: {
+    // Content is critical - cannot continue without it
+    continueOnFailure: false,
+    maxRetries: 2,
+    initialDelayMs: 1000,
+    fallbackAction: undefined,
+  },
+  [SubagentName.MEDIA]: {
+    // Media is critical but can use placeholders
+    continueOnFailure: true,
+    maxRetries: 2,
+    initialDelayMs: 1000,
+    fallbackAction: "Use placeholder visuals",
+  },
+  [SubagentName.ENHANCEMENT_EXPORT]: {
+    // Export is critical but can return asset bundle
+    continueOnFailure: true,
+    maxRetries: 2,
+    initialDelayMs: 1000,
+    fallbackAction: "Return asset bundle for manual assembly",
+  },
+};
+
+const DEFAULT_RECOVERY_STRATEGY: RecoveryStrategy = {
+  continueOnFailure: false,
+  maxRetries: 1,
+  initialDelayMs: 1000,
+};
+
+/**
  * Get recovery strategy for a subagent
  */
 export function getRecoveryStrategy(subagent: SubagentName): RecoveryStrategy {
-  switch (subagent) {
-    case SubagentName.IMPORT:
-      // Import is optional - can continue without it
-      return {
-        continueOnFailure: true,
-        maxRetries: 2,
-        initialDelayMs: 1000,
-        fallbackAction: "Use topic-based workflow instead of import",
-      };
-
-    case SubagentName.CONTENT:
-      // Content is critical - cannot continue without it
-      return {
-        continueOnFailure: false,
-        maxRetries: 2,
-        initialDelayMs: 1000,
-        fallbackAction: undefined,
-      };
-
-    case SubagentName.MEDIA:
-      // Media is critical but can use placeholders
-      return {
-        continueOnFailure: true,
-        maxRetries: 2,
-        initialDelayMs: 1000,
-        fallbackAction: "Use placeholder visuals",
-      };
-
-    case SubagentName.ENHANCEMENT_EXPORT:
-      // Export is critical but can return asset bundle
-      return {
-        continueOnFailure: true,
-        maxRetries: 2,
-        initialDelayMs: 1000,
-        fallbackAction: "Return asset bundle for manual assembly",
-      };
-
-    default:
-      return {
-        continueOnFailure: false,
-        maxRetries: 1,
-        initialDelayMs: 1000,
-      };
-  }
+  return RECOVERY_TABLE[subagent] ?? DEFAULT_RECOVERY_STRATEGY;
 }
 
 /**
