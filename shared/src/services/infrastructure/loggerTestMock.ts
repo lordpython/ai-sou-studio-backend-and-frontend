@@ -19,6 +19,7 @@ export interface StubLogger {
     error: ReturnType<typeof vi.fn>;
     debug: ReturnType<typeof vi.fn>;
     child: ReturnType<typeof vi.fn>;
+    withRun: ReturnType<typeof vi.fn>;
     setLevel: ReturnType<typeof vi.fn>;
     addCallback: ReturnType<typeof vi.fn>;
     removeCallback: ReturnType<typeof vi.fn>;
@@ -35,6 +36,7 @@ export function createStubLogger(): StubLogger {
         removeCallback: vi.fn(),
     } as StubLogger;
     stub.child = vi.fn(() => createStubLogger());
+    stub.withRun = vi.fn(() => createStubLogger());
     return stub;
 }
 

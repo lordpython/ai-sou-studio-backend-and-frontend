@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Check } from 'lucide-react';
 import { AnimatedNumber } from '@/components/motion-primitives/animated-number';
 import { TextShimmer } from '@/components/motion-primitives/text-shimmer';
+import type { StoryGenerationProgress } from '@/hooks/useStoryGeneration';
 
 type StepStatus = 'completed' | 'active' | 'pending' | 'processing';
 
@@ -17,7 +18,7 @@ interface StepProgressBarProps {
   onTabClick: (tabId: string) => void;
   getStepStatus: (tabId: string) => StepStatus;
   isProcessing: boolean;
-  progress: { message: string; percent: number };
+  progress: StoryGenerationProgress;
 }
 
 export function StepProgressBar({
@@ -139,6 +140,11 @@ export function StepProgressBar({
                 <TextShimmer className="font-mono text-xs truncate" duration={1.8}>
                   {progress.message || 'Processing...'}
                 </TextShimmer>
+                {progress.current !== undefined && progress.total !== undefined && progress.total > 0 && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 shrink-0 tabular-nums">
+                    {progress.current}/{progress.total}
+                  </span>
+                )}
                 <div className="flex-1 h-1 bg-zinc-900 rounded-sm overflow-hidden">
                   <motion.div
                     className="h-full bg-blue-500"

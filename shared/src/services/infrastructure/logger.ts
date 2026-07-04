@@ -22,6 +22,8 @@ interface LogEntry {
   context: string;
   message: string;
   data?: unknown;
+  /** Correlation id for the pipeline run/session this line belongs to */
+  runId?: string;
 }
 
 type LogCallback = (entry: LogEntry) => void;
@@ -30,10 +32,12 @@ export class Logger {
   private level: LogLevel;
   private context: string;
   private callbacks: LogCallback[] = [];
+  private runId?: string;
 
-  constructor(context: string = 'App', level?: LogLevel) {
+  constructor(context: string = 'App', level?: LogLevel, runId?: string) {
     this.context = context;
     this.level = level ?? this.getDefaultLevel();
+    this.runId = runId;
   }
 
   private getDefaultLevel(): LogLevel {
@@ -58,13 +62,16 @@ export class Logger {
       context: this.context,
       message,
       data,
+      ...(this.runId && { runId: this.runId }),
     };
 
     // Notify callbacks (for external logging services)
     this.callbacks.forEach(cb => cb(entry));
 
     // Console output
-    const prefix = `[${this.context}]`;
+    const prefix = this.runId
+      ? `[${this.context}](run:${this.runId.slice(-6)})`
+      : `[${this.context}]`;
     const args = data !== undefined ? [prefix, message, data] : [prefix, message];
 
     switch (level) {
@@ -101,7 +108,22 @@ export class Logger {
 
   /** Create a child logger with a sub-context */
   child(subContext: string): Logger {
-    return new Logger(`${this.context}:${subContext}`, this.level);
+    const child = new Logger(`${this.context}:${subContext}`, this.level, this.runId);
+    child.callbacks = this.callbacks;
+    return child;
+  }
+
+  /**
+   * Create a run-scoped logger: every line carries the correlation id — a
+   * short suffix in the console prefix (`[Story:Generation](run:ab12cd)`)
+   * and the full id in LogEntry.runId for callback consumers. Use at
+   * pipeline/job entry points with the sessionId so concurrent or resumed
+   * runs can be told apart.
+   */
+  withRun(runId: string): Logger {
+    const child = new Logger(this.context, this.level, runId);
+    child.callbacks = this.callbacks;
+    return child;
   }
 
   /** Set the minimum log level */

@@ -122,7 +122,8 @@ class PipelineRejectedError extends Error {
 export abstract class BasePipeline implements FormatPipeline {
   protected readonly config: FormatConfig;
   protected readonly parallelEngine: ParallelExecutionEngine;
-  protected readonly log: ReturnType<typeof agentLogger.child>;
+  /** Rebound per-execute with the run's sessionId (see execute) */
+  protected log: ReturnType<typeof agentLogger.child>;
 
   constructor(config: FormatConfig, parallelEngine?: ParallelExecutionEngine) {
     this.config = config;
@@ -144,6 +145,9 @@ export abstract class BasePipeline implements FormatPipeline {
 
   async execute(request: PipelineRequest, callbacks?: PipelineCallbacks): Promise<PipelineResult> {
     const sessionId = `${this.config.sessionPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    // Correlate every log line from this run. Pipeline instances are
+    // singletons but runs are serialized by the UI, so rebinding is safe.
+    this.log = agentLogger.child(this.config.loggerName).withRun(sessionId);
     const language = request.language ?? detectLanguage(request.idea);
     const metadata = this.getMetadata();
 

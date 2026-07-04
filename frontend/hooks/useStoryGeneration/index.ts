@@ -7,7 +7,7 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { storyLogger } from '@/services/infrastructure/logger';
-const log = storyLogger.child('Generation');
+const baseLog = storyLogger.child('Generation');
 import type {
     StoryStep,
     StoryState,
@@ -28,7 +28,7 @@ import {
     invokeVerifyCharacterConsistency,
     invokeRegenerateScene,
 } from '@/services/ai/production';
-import { breakAllScenesIntoShots } from '@/services/ai/shotBreakdownAgent';
+import { breakAllScenesIntoShots, mapShotsToShotlistEntries } from '@/services/ai/shotBreakdownAgent';
 import { storyModeStore } from '@/services/ai/production/store';
 import type { StoryModeState } from '@/services/ai/production/types';
 import {
@@ -92,6 +92,22 @@ import {
 } from './helpers';
 import { useStorySettings } from './useStorySettings';
 
+/**
+ * Progress payload for long-running generation jobs. `message`/`percent`
+ * drive the bar; the optional structured fields let the UI render per-item
+ * counters ("shot 3/12") without parsing the message string.
+ */
+export interface StoryGenerationProgress {
+    message: string;
+    percent: number;
+    /** Pipeline stage the counter belongs to */
+    stage?: 'shots' | 'storyboard' | 'narration' | 'animation';
+    /** 1-based index of the item being processed */
+    current?: number;
+    /** Total items in this stage */
+    total?: number;
+}
+
 export function useStoryGeneration(projectId?: string | null) {
     const initialState: StoryState = {
         currentStep: 'idea',
@@ -106,10 +122,13 @@ export function useStoryGeneration(projectId?: string | null) {
     const [state, setState] = useState<StoryState>(initialState);
 
     const [sessionId, setSessionId] = useState<string | null>(null);
+    // Run-scoped logger: once a session exists, every log line from this hook
+    // carries the session id so concurrent/resumed runs can be correlated.
+    const log = sessionId ? baseLog.withRun(sessionId) : baseLog;
     const [topic, setTopic] = useState<string | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [progress, setProgress] = useState<{ message: string; percent: number }>({
+    const [progress, setProgress] = useState<StoryGenerationProgress>({
         message: '',
         percent: 0
     });
@@ -839,7 +858,10 @@ export function useStoryGeneration(projectId?: string | null) {
                     const percent = 10 + ((sceneIdx + 1) / totalScenes) * 80;
                     setProgress({
                         message: `Processing scene ${sceneIdx + 1} of ${totalScenes}...`,
-                        percent
+                        percent,
+                        stage: 'shots',
+                        current: sceneIdx + 1,
+                        total: totalScenes,
                     });
                 },
                 sessionId || undefined,
@@ -1013,15 +1035,10 @@ export function useStoryGeneration(projectId?: string | null) {
                     }
                 }
                 const existingIdx = updatedShotlist.findIndex((s: ShotlistEntry) => s.id === shot.id);
+                // Route through the shared mapper so audio fields (scriptSegment)
+                // and metadata (shotType, durationEst) survive into the shotlist.
                 const shotlistEntry: ShotlistEntry = {
-                    id: shot.id,
-                    sceneId: shot.sceneId,
-                    shotNumber: shot.shotNumber,
-                    description: shot.description,
-                    cameraAngle: shot.cameraAngle,
-                    movement: shot.movement,
-                    lighting: shot.lighting,
-                    dialogue: '',
+                    ...mapShotsToShotlistEntries([shot])[0]!,
                     imageUrl: finalUrl,
                 };
                 if (existingIdx >= 0) {
@@ -1095,6 +1112,9 @@ export function useStoryGeneration(projectId?: string | null) {
                             setProgress({
                                 message: `Generating visuals ${prog.completed + 1}/${validShots.length} (parallel)...`,
                                 percent,
+                                stage: 'storyboard',
+                                current: Math.min(prog.completed + 1, validShots.length),
+                                total: validShots.length,
                             });
                         },
                     );
@@ -1167,6 +1187,9 @@ export function useStoryGeneration(projectId?: string | null) {
                         setProgress({
                             message: `Generating visual ${completedCount + 1}/${shotsToProcess.length}...`,
                             percent: 10 + (completedCount / shotsToProcess.length) * 80,
+                            stage: 'storyboard',
+                            current: Math.min(completedCount + 1, shotsToProcess.length),
+                            total: shotsToProcess.length,
                         });
                     },
                     onTaskFail: (taskId, error) => {
@@ -1313,17 +1336,13 @@ export function useStoryGeneration(projectId?: string | null) {
                     : entry
             );
 
-            // If shot wasn't in shotlist yet, add it
+            // If shot wasn't in shotlist yet, add it (via the shared mapper so
+            // scriptSegment/shotType/durationEst are preserved)
             if (!state.shotlist.find((s: ShotlistEntry) => s.id === shotId) && shot) {
+                const mapped = mapShotsToShotlistEntries([shot])[0]!;
                 updatedShotlist.push({
-                    id: shot.id,
-                    sceneId: shot.sceneId,
-                    shotNumber: shot.shotNumber,
-                    description: customPrompt || shot.description,
-                    cameraAngle: shot.cameraAngle,
-                    movement: shot.movement,
-                    lighting: shot.lighting,
-                    dialogue: '',
+                    ...mapped,
+                    description: customPrompt || mapped.description,
                     imageUrl,
                 });
             }
@@ -1442,6 +1461,9 @@ export function useStoryGeneration(projectId?: string | null) {
                     setProgress({
                         message: `Narrating shot ${completed}/${total}...`,
                         percent: 15 + (total > 0 ? (completed / total) * 70 : 0),
+                        stage: 'narration',
+                        current: completed,
+                        total,
                     });
                 },
                 sessionId || undefined,
@@ -1630,7 +1652,10 @@ export function useStoryGeneration(projectId?: string | null) {
                 const percent = 10 + ((i + 1) / shotsToAnimate.length) * 80;
                 setProgress({
                     message: `Animating shot ${i + 1}/${shotsToAnimate.length}...`,
-                    percent
+                    percent,
+                    stage: 'animation',
+                    current: i + 1,
+                    total: shotsToAnimate.length,
                 });
 
                 try {

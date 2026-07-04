@@ -79,11 +79,14 @@ export async function runStoryPipeline(
         ? { formatId, genre, language, researchSummary, researchCitations, referenceContent, targetDurationSeconds }
         : undefined;
 
-    log.info(`Starting story pipeline for: ${topic.slice(0, 50)}...`);
+    // Run-scoped logger: every line from this run carries the session id
+    const runLog = log.withRun(sessionId);
+
+    runLog.info(`Starting story pipeline for: ${topic.slice(0, 50)}...`);
 
     // Initialize cloud autosave
     cloudAutosave.initSession(sessionId).catch(err => {
-        log.warn('Cloud autosave init failed (non-fatal):', err);
+        runLog.warn('Cloud autosave init failed (non-fatal):', err);
     });
 
     try {
@@ -126,9 +129,9 @@ export async function runStoryPipeline(
                 const wordCount = countScriptWords(screenplay);
                 const durationResult = validateDurationConstraint(wordCount, formatMeta);
                 if (!durationResult.valid) {
-                    log.warn(`Duration constraint: ${durationResult.message} (${wordCount} words, ~${durationResult.estimatedSeconds}s estimated)`);
+                    runLog.warn(`Duration constraint: ${durationResult.message} (${wordCount} words, ~${durationResult.estimatedSeconds}s estimated)`);
                 } else {
-                    log.info(`Duration OK: ~${durationResult.estimatedSeconds}s for ${formatMeta.name} (${wordCount} words)`);
+                    runLog.info(`Duration OK: ~${durationResult.estimatedSeconds}s for ${formatMeta.name} (${wordCount} words)`);
                 }
             }
         }
@@ -183,7 +186,7 @@ export async function runStoryPipeline(
         state.updatedAt = Date.now();
         storyModeStore.set(sessionId, state);
 
-        log.info(`Voiceover scripts generated: ${voiceoverMap.size}/${screenplay.length}`);
+        runLog.info(`Voiceover scripts generated: ${voiceoverMap.size}/${screenplay.length}`);
 
         // Step 4: Generate scene visuals
         let visualCount = 0;
@@ -265,7 +268,7 @@ export async function runStoryPipeline(
 
         onProgress?.({ stage: 'complete', message: 'Story pipeline complete!', progress: 100 });
 
-        log.info(`Pipeline complete: ${breakdown.acts.length} acts, ${screenplay.length} scenes, ${characters.length} characters, ${visualCount} visuals`);
+        runLog.info(`Pipeline complete: ${breakdown.acts.length} acts, ${screenplay.length} scenes, ${characters.length} characters, ${visualCount} visuals`);
 
         return {
             success: true,
@@ -278,7 +281,7 @@ export async function runStoryPipeline(
 
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        log.error('Pipeline failed:', errorMessage);
+        runLog.error('Pipeline failed:', errorMessage);
 
         onProgress?.({ stage: 'error', message: errorMessage });
 

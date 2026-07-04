@@ -5,11 +5,13 @@
  * Each shot includes cinematography details for image generation.
  */
 
+import { z } from "zod";
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { MODELS } from "../ai/apiClient";
 import { agentLogger } from "../infrastructure/logger";
 import type { ScreenplayScene, ShotlistEntry } from "@/types";
 import { withAILogging } from "../infrastructure/aiLogService";
+import { containsCameraLanguage, removeCameraSentences } from "../audio-processing/cameraLanguage";
 import { type CharacterInput } from "../prompt/imageStyleGuide";
 
 const log = agentLogger.child('ShotBreakdown');
@@ -43,7 +45,14 @@ export type CameraMovement =
     | 'Handheld';
 
 /**
- * Individual shot within a scene
+ * Individual shot within a scene.
+ *
+ * Visual/audio contract:
+ * - `description` is VISUAL ONLY — it feeds image/video prompts and may use
+ *   camera vocabulary freely; it must never be spoken by TTS.
+ * - `scriptSegment` is SPOKEN ONLY — TTS narration text, guaranteed
+ *   camera-language-free (enforced in normalizeShot at creation and again
+ *   in narrateAllShots at consumption).
  */
 export interface Shot {
     id: string;
@@ -53,9 +62,11 @@ export interface Shot {
     cameraAngle: CameraAngle;
     movement: CameraMovement;
     duration: number;
+    /** VISUAL ONLY — image/video prompt text, never spoken */
     description: string;
     emotion: string;
     lighting: string;
+    /** SPOKEN ONLY — TTS narration, camera-language-free */
     scriptSegment?: string;
 }
 
@@ -65,21 +76,29 @@ export interface ShotBreakdownResult {
 }
 
 /**
- * Raw shot data from AI response
+ * Raw shot data from AI response, validated with zod before normalization.
+ * A shot is only usable if it carries a real visual description (≥10 chars
+ * in `description` or the legacy `visualDescription` alias) — entries
+ * failing that are dropped rather than normalized into placeholder shots.
  */
-interface RawShotData {
-    shotType?: string;
-    cameraAngle?: string;
-    movement?: string;
-    duration?: number;
-    description?: string;
-    visualDescription?: string;
-    emotion?: string;
-    emotionalTone?: string;
-    lighting?: string;
-    lightingStyle?: string;
-    scriptSegment?: string;
-}
+const RawShotSchema = z.object({
+    shotType: z.string().optional(),
+    cameraAngle: z.string().optional(),
+    movement: z.string().optional(),
+    duration: z.coerce.number().optional().catch(undefined),
+    description: z.string().optional(),
+    visualDescription: z.string().optional(),
+    emotion: z.string().optional(),
+    emotionalTone: z.string().optional(),
+    lighting: z.string().optional(),
+    lightingStyle: z.string().optional(),
+    scriptSegment: z.string().optional(),
+}).refine(
+    s => ((s.description ?? s.visualDescription) ?? '').trim().length >= 10,
+    { message: 'shot lacks a usable visual description (need ≥10 chars)' },
+);
+
+type RawShotData = z.infer<typeof RawShotSchema>;
 
 const SHOT_BREAKDOWN_PROMPT = `You are an expert film director and cinematographer. Your goal is to translate a screenplay scene into a series of dynamic, narrative-driven shots.
 
@@ -161,23 +180,41 @@ function getGeminiModel() {
 }
 
 /**
- * Parse JSON from AI response (handles markdown code blocks)
+ * Parse JSON from AI response (handles markdown code blocks) and validate
+ * each entry against RawShotSchema. Invalid entries are dropped with a
+ * warning; the call fails only when NO usable shot survives.
  */
 function parseJsonFromResponse(content: string): RawShotData[] {
     // Try to extract JSON from markdown code block
     const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
     const jsonStr = (jsonMatch && jsonMatch[1]) ? jsonMatch[1].trim() : content.trim();
 
+    let parsed: unknown;
     try {
-        const parsed = JSON.parse(jsonStr);
-        if (!Array.isArray(parsed)) {
-            throw new Error('Expected array of shots');
-        }
-        return parsed;
+        parsed = JSON.parse(jsonStr);
     } catch (e) {
         log.error('Failed to parse shot breakdown JSON:', e);
         throw new Error(`Failed to parse shot breakdown response: ${e instanceof Error ? e.message : String(e)}`);
     }
+
+    if (!Array.isArray(parsed)) {
+        throw new Error('Failed to parse shot breakdown response: Expected array of shots');
+    }
+
+    const validShots: RawShotData[] = [];
+    parsed.forEach((item, i) => {
+        const result = RawShotSchema.safeParse(item);
+        if (result.success) {
+            validShots.push(result.data);
+        } else {
+            log.warn(`Dropping invalid shot ${i + 1}/${parsed.length} from LLM response: ${result.error.issues[0]?.message ?? 'schema mismatch'}`);
+        }
+    });
+
+    if (validShots.length === 0) {
+        throw new Error('Failed to parse shot breakdown response: no valid shots after validation');
+    }
+    return validShots;
 }
 
 /**
@@ -200,6 +237,20 @@ function normalizeShot(raw: RawShotData, index: number, sceneId: string): Shot {
         raw.movement?.toLowerCase().includes(m.toLowerCase())
     ) || 'Static';
 
+    // Audio contract: scriptSegment is SPOKEN text — strip any camera-directed
+    // sentences the LLM leaked into it, or drop it entirely so downstream
+    // narration falls back to the validated scene voiceover instead.
+    const rawSegment = raw.scriptSegment?.trim() ?? '';
+    let scriptSegment: string | undefined;
+    if (rawSegment) {
+        if (containsCameraLanguage(rawSegment)) {
+            scriptSegment = removeCameraSentences(rawSegment) || undefined;
+            log.warn(`Shot ${index + 1} of scene ${sceneId}: camera language scrubbed from scriptSegment`);
+        } else {
+            scriptSegment = rawSegment;
+        }
+    }
+
     return {
         id: `shot_${sceneId}_${index + 1}`,
         sceneId,
@@ -211,7 +262,7 @@ function normalizeShot(raw: RawShotData, index: number, sceneId: string): Shot {
         description: raw.description || raw.visualDescription || 'Scene establishing shot',
         emotion: raw.emotion || raw.emotionalTone || 'neutral',
         lighting: raw.lighting || raw.lightingStyle || 'Natural',
-        scriptSegment: raw.scriptSegment || undefined,
+        scriptSegment,
     };
 }
 

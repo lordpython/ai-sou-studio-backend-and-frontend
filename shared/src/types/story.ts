@@ -23,12 +23,14 @@ export interface ShotlistEntry {
   id: string;
   sceneId: string;
   shotNumber: number;
+  /** VISUAL ONLY — feeds image/video prompts, may contain camera vocabulary, never spoken by TTS */
   description: string;
   cameraAngle: string; // "Wide", "Close-up"
   movement: string; // "Pan", "Static"
   lighting?: string; // "Cinematic", "Natural", etc.
   dialogue?: string; // Associated dialogue for the shot
-  scriptSegment?: string; // 1-3 sentences of narration mapped to this shot
+  /** SPOKEN ONLY — TTS narration for this shot, camera-language-free (enforced at shot creation) */
+  scriptSegment?: string;
   imageUrl?: string; // The final generated image
   durationEst?: number; // Estimated duration in seconds
   // Extended cinematography metadata (Shot Editor)
@@ -62,10 +64,12 @@ export interface StoryShot {
   cameraAngle: StoryCameraAngle;
   movement: StoryCameraMovement;
   duration: number;
+  /** VISUAL ONLY — feeds image/video prompts, may contain camera vocabulary, never spoken by TTS */
   description: string;
   emotion: string;
   lighting: string;
-  scriptSegment?: string; // 1-3 sentences of narration mapped to this shot
+  /** SPOKEN ONLY — TTS narration for this shot, camera-language-free (enforced at shot creation) */
+  scriptSegment?: string;
   imageUrl?: string; // Generated image for this shot
   // Extended cinematography metadata (matches ShotlistEntry for shot-table display)
   equipment?: string; // Camera equipment, e.g. "Tripod", "Steadicam"

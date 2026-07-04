@@ -17,6 +17,7 @@ import { StoryboardProgress } from '../StoryboardProgress';
 import { SceneCard } from '../SceneCard';
 import { StepProgressBar } from '../StepProgressBar';
 import type { StoryState, StoryStep, CharacterProfile, ShotlistEntry } from '@/types';
+import type { StoryGenerationProgress } from '@/hooks/useStoryGeneration';
 import type { VisualStyleKey, AspectRatioId } from '@/constants/visualStyles';
 import { storyLogger } from '@/services/infrastructure/logger';
 
@@ -58,7 +59,7 @@ interface StoryWorkspaceProps {
     canUndo?: boolean;
     canRedo?: boolean;
     isProcessing: boolean;
-    progress: { message: string; percent: number };
+    progress: StoryGenerationProgress;
     processingShots?: Map<string, { progress: number; preview?: string }>; // Batch animation progress (Feature 4)
     onLockStory?: () => void;
     onUpdateVisualStyle?: (style: string) => void;
