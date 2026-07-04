@@ -15,6 +15,7 @@
     "test": "pnpm --filter @studio/frontend test",
     "test:run": "pnpm --filter @studio/frontend test:run",
     "test:shared": "pnpm --filter @studio/shared exec vitest run",
+    "test:all": "pnpm -r --if-present test:run",
     "cap:sync": "pnpm --filter @studio/frontend exec cap sync",
     "cap:android": "pnpm --filter @studio/frontend exec cap open android",
     "cap:ios": "pnpm --filter @studio/frontend exec cap open ios",
