@@ -364,8 +364,11 @@ export class WorkerPool {
           try {
             const message: MainMessage = { type: 'SHUTDOWN' };
             worker.process.send(message);
-          } catch {
-            // Ignore send errors
+          } catch (sendError) {
+            // Non-fatal: the worker is likely already gone. It will still be
+            // force-killed by the timeout below, but log so silent IPC
+            // failures during shutdown are diagnosable.
+            log.debug(`Failed to send SHUTDOWN to worker ${worker.workerId}:`, sendError);
           }
 
           // Give worker time to gracefully exit

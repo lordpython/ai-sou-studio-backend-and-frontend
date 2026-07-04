@@ -32,6 +32,9 @@ import type { UISlice } from './slices/uiSlice';
 import type { ProductionSlice } from './slices/productionSlice';
 import type { NavigationSlice } from './slices/navigationSlice';
 import { Scene, SongData, ContentPlan, NarrationSegment, VideoSFXPlan } from '../types';
+import { uiLogger } from '../services/infrastructure/logger';
+
+const log = uiLogger.child('AppStore');
 
 // ============================================================
 // Types (re-exported for backward compat)
@@ -199,7 +202,11 @@ export const useAppStore = create<AppStore>()(
                         try {
                             localStorage.removeItem(oldKey);
                             return JSON.parse(oldData)?.state ?? persistedState;
-                        } catch { /* ignore parse errors */ }
+                        } catch (parseError) {
+                            // Non-fatal: fall back to the current state, but warn so
+                            // that silent loss of migrated data is diagnosable.
+                            log.warn('Failed to migrate data from legacy storage key; discarding old data.', parseError);
+                        }
                     }
                 }
                 return persistedState;

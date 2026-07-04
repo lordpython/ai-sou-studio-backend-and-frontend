@@ -1128,7 +1128,11 @@ export function useStoryGeneration(projectId?: string | null) {
                             moodKeywords: visualStyleData.moodKeywords,
                             negativePrompts: generateNegativePromptsForStyle(style),
                         };
-                    } catch (e) { /* non-fatal */ }
+                    } catch (e) {
+                        // Non-fatal: fall back to no style override, but log so the
+                        // loss of visual-style consistency isn't silently hidden.
+                        log.warn('Failed to extract visual style from existing image; continuing without style override.', e);
+                    }
                 }
 
                 // Style extraction guard — only the first completed task triggers it

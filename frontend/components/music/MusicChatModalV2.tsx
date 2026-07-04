@@ -211,8 +211,10 @@ export function MusicChatModalV2({
       if (result.credits >= 0) {
         setCredits(result.credits);
       }
-    } catch {
-      // Ignore
+    } catch (err) {
+      // Non-fatal: the credits badge just won't update. Log so the failure
+      // isn't completely invisible during debugging.
+      log.warn("Failed to fetch music credits:", err);
     }
   };
 
@@ -363,8 +365,9 @@ export function MusicChatModalV2({
         role: "assistant",
         content: response.message
       }]);
-    } catch {
-      // Ignore
+    } catch (err) {
+      log.warn("Failed to get agent response after cancelling pending action:", err);
+      setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       setIsThinking(false);
     }

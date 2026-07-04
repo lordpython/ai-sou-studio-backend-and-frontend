@@ -104,7 +104,9 @@ export async function executeToolWithRecovery(
                         }, "error_handler");
                     }
                 }
-            } catch { /* Ignore */ }
+            } catch (recordError) {
+                log.warn(`Failed to record logical failure for ${toolName} in production state:`, recordError);
+            }
         }
     } else {
         const toolError = executionResult.error!;

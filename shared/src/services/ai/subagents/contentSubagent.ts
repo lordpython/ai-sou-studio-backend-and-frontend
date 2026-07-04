@@ -369,7 +369,10 @@ export function createContentSubagent(apiKey: string): Subagent {
                   );
                 }
               } catch (e) {
-                // Not JSON, ignore
+                log.warn(
+                  `plan_video returned a non-JSON result; sessionId could not be extracted and will not be propagated to downstream tools.`,
+                  e
+                );
               }
             }
 

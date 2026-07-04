@@ -213,8 +213,10 @@ router.post('/chunk', exportChunkLimiter, uploadFrames.array('frames'), (req: Re
     if (checksums) {
       try {
         parsedChecksums = JSON.parse(checksums);
-      } catch {
-        // Ignore checksum parsing errors
+      } catch (parseError) {
+        // Non-fatal: frame checksum verification is optional, but warn so a
+        // malformed payload (which silently skips integrity checks) is visible.
+        exportLog.warn(`Failed to parse frame checksums for job ${jobId}; proceeding without checksum verification.`, parseError);
       }
     }
 
