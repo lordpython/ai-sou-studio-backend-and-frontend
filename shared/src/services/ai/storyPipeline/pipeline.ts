@@ -171,7 +171,11 @@ export async function runStoryPipeline(
         const detectedLang: 'ar' | 'en' = formatOptions?.language
             ?? (/[\u0600-\u06FF]/.test(topic) ? 'ar' : 'en');
 
-        const voiceoverMap = await generateVoiceoverScripts(screenplay, emotionalHooks, detectedLang);
+        const voiceoverMap = await generateVoiceoverScripts(screenplay, emotionalHooks, detectedLang, {
+            concept: topic,
+            genre: formatOptions?.genre,
+            tone: formatOptions?.tone,
+        });
         const voiceovers: Record<string, string> = {};
         voiceoverMap.forEach((script, sceneId) => { voiceovers[sceneId] = script; });
 

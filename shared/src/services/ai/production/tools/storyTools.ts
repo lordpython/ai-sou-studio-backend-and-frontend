@@ -324,6 +324,7 @@ export const generateVoiceoverTool = tool(
             state.screenplay,
             emotionalHooks.length > 0 ? emotionalHooks : undefined,
             language,
+            { concept: state.topic, genre: state.genre },
         );
 
         state.voiceovers = voiceoverMapToRecord(voiceoverMap);

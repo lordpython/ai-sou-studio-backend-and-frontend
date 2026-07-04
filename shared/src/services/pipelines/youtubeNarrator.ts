@@ -121,6 +121,7 @@ export class YouTubeNarratorPipeline extends BasePipeline {
       screenplay,
       breakdownActs.map((a: any) => a.emotionalHook),
       ctx.language as 'ar' | 'en' | undefined,
+      { concept: ctx.request.idea, genre: ctx.request.genre },
     );
 
     const scenes: Scene[] = screenplay.map((s, i) => ({

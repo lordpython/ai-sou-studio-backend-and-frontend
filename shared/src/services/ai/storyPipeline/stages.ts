@@ -5,6 +5,8 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { GEMINI_API_KEY, MODELS } from "../../ai/apiClient";
 import { cleanForTTS } from "../../audio-processing/textSanitizer";
+import { containsCameraLanguage, removeCameraSentences } from "../../audio-processing/cameraLanguage";
+import { buildVoiceoverPrompt, type VoiceoverStoryContext } from "./voiceoverPrompt";
 import { agentLogger } from "../../infrastructure/logger";
 import { generateImageFromPrompt } from "../../media/imageService";
 import { buildImageStyleGuide } from "../../prompt/imageStyleGuide";
@@ -167,19 +169,42 @@ Focus on characters with significant presence. Each character must have all 4 fi
     return characters;
 }
 
+function buildVoiceoverSceneDescriptions(
+    scenes: ScreenplayScene[],
+    emotionalHooks?: string[],
+): string {
+    return scenes.map((s, i) => {
+        const emotion = emotionalHooks?.[i] || emotionalHooks?.[0] || '';
+        const dialogueText = s.dialogue.length > 0
+            ? `\nDialogue: ${s.dialogue.map(d => `${d.speaker}: "${d.text}"`).join(' | ')}`
+            : '';
+        return `Scene ${i + 1} [id: ${s.id}]${emotion ? ` (mood: ${emotion})` : ''}:\n` +
+            `Location: ${s.heading}\n` +
+            `Action: ${s.action}${dialogueText}`;
+    }).join('\n\n');
+}
+
 /**
  * Generate voiceover scripts from screenplay action text.
  * Rewrites camera-facing action descriptions into spoken narration
  * optimized for TTS delivery, with inline delivery markers.
  *
+ * Every returned script is validated to be free of filmmaking vocabulary:
+ * offenders get one strict retry, then a sentence-level scrub; scenes whose
+ * text cannot be made speakable are omitted from the map entirely so camera
+ * directions can never reach TTS through this path.
+ *
  * @param scenes - Screenplay scenes with action text
  * @param emotionalHooks - Per-act emotional hooks from breakdown
+ * @param language - Target narration language ('ar' | 'en')
+ * @param storyContext - Story concept/genre/tone so the narration keeps the story's register
  * @returns Map of sceneId → voiceover script string (with delivery markers)
  */
 export async function generateVoiceoverScripts(
     scenes: ScreenplayScene[],
     emotionalHooks?: string[],
     language?: 'ar' | 'en',
+    storyContext?: VoiceoverStoryContext,
 ): Promise<Map<string, string>> {
     log.info(`Generating voiceover scripts for ${scenes.length} scenes`);
 
@@ -189,60 +214,73 @@ export async function generateVoiceoverScripts(
         temperature: 0.6,
     }).withStructuredOutput(VoiceoverSchema);
 
-    // Build scene context for the LLM
-    const sceneDescriptions = scenes.map((s, i) => {
-        const emotion = emotionalHooks?.[i] || emotionalHooks?.[0] || '';
-        const dialogueText = s.dialogue.length > 0
-            ? `\nDialogue: ${s.dialogue.map(d => `${d.speaker}: "${d.text}"`).join(' | ')}`
-            : '';
-        return `Scene ${i + 1} [id: ${s.id}]${emotion ? ` (mood: ${emotion})` : ''}:\n` +
-            `Location: ${s.heading}\n` +
-            `Action: ${s.action}${dialogueText}`;
-    }).join('\n\n');
-
-    const prompt = `You are a voiceover scriptwriter. Rewrite these screenplay action descriptions into narration scripts optimized for spoken delivery.
-
-SCREENPLAY SCENES:
-${sceneDescriptions}
-
-RULES:
-1. Convert visual/camera directions into evocative spoken narration (what a narrator would SAY, not what a camera would SEE)
-2. Use sensory language: sounds, textures, temperature, movement
-3. Keep roughly the same length as the original action text (±20%)
-4. Do NOT include character dialogue — only the narrator's voiceover
-5. Do NOT include scene headings, metadata labels, or markdown formatting
-6. ${language === 'ar' ? 'Write ALL voiceovers in Arabic. Use natural Modern Standard Arabic suitable for spoken narration.' : 'Write the voiceovers in English.'}
-
-DELIVERY MARKERS — Insert these where appropriate for natural spoken pacing:
-- [pause: beat] — After a dramatic reveal or scene transition
-- [pause: long] — Before a climactic moment
-- [emphasis]key phrase[/emphasis] — On emotionally charged words or character names on first appearance
-- [rising-tension]text[/rising-tension] — When intensity builds (chase, confrontation, countdown)
-- [slow]text[/slow] — For solemn, reflective, or awe-inspiring moments
-- [whisper]text[/whisper] — For secrets, danger, or intimacy
-- [breath] — Before a long emotional passage
-
-EXAMPLE:
-Action: "Sami hurls a dodgeball with wild intensity, but it misses the target by a wide margin. Rajih stands with crossed arms, his eyes sharp and unyielding."
-Voiceover: "[breath] With every fiber of his being, [emphasis]Sami[/emphasis] hurls the ball forward [pause: beat] but it sails wide, kicking up dust where the target once stood. [slow]Rajih watches, arms crossed, his gaze cutting deeper than any throw.[/slow]"
-
-Return one voiceover script per scene, preserving the scene IDs exactly.`;
-
-    try {
+    const invokeForScenes = async (
+        subset: ScreenplayScene[],
+        strict: boolean,
+    ): Promise<Map<string, string>> => {
+        const prompt = buildVoiceoverPrompt(
+            buildVoiceoverSceneDescriptions(subset, emotionalHooks),
+            language,
+            storyContext,
+            strict,
+        );
         const result = await model.invoke(prompt);
-
-        const voiceoverMap = new Map<string, string>();
+        const map = new Map<string, string>();
         for (const vo of result.voiceovers) {
-            voiceoverMap.set(vo.sceneId, vo.script);
+            map.set(vo.sceneId, vo.script);
         }
+        return map;
+    };
 
-        log.info(`Voiceover scripts generated: ${voiceoverMap.size}/${scenes.length}`);
-        return voiceoverMap;
+    let voiceoverMap: Map<string, string>;
+    try {
+        voiceoverMap = await invokeForScenes(scenes, false);
     } catch (error) {
         log.error('Voiceover generation failed, falling back to raw action text:', error);
         // Non-fatal: return empty map, caller uses original action text
         return new Map();
     }
+
+    // Validate: retry scenes whose script leaked camera language or came back missing.
+    const needsRetry = scenes.filter(s => {
+        const script = voiceoverMap.get(s.id);
+        return !script?.trim() || containsCameraLanguage(script);
+    });
+
+    if (needsRetry.length > 0) {
+        log.warn(`Voiceover validation: ${needsRetry.length}/${scenes.length} scenes missing or camera-tainted, retrying`);
+        try {
+            const retried = await invokeForScenes(needsRetry, true);
+            for (const [sceneId, script] of retried) {
+                voiceoverMap.set(sceneId, script);
+            }
+        } catch (error) {
+            log.warn('Voiceover retry failed (non-fatal), scrubbing first-pass output instead:', error);
+        }
+    }
+
+    // Final guard: scrub camera sentences from anything still tainted; drop scenes
+    // that end up empty rather than let visual directions be spoken.
+    for (const scene of scenes) {
+        const script = voiceoverMap.get(scene.id);
+        if (!script?.trim()) {
+            voiceoverMap.delete(scene.id);
+            continue;
+        }
+        if (containsCameraLanguage(script)) {
+            const scrubbed = removeCameraSentences(script);
+            if (scrubbed) {
+                log.warn(`Voiceover for scene ${scene.id} still contained camera language — scrubbed sentence-level`);
+                voiceoverMap.set(scene.id, scrubbed);
+            } else {
+                log.warn(`Voiceover for scene ${scene.id} was entirely camera language — omitted`);
+                voiceoverMap.delete(scene.id);
+            }
+        }
+    }
+
+    log.info(`Voiceover scripts generated: ${voiceoverMap.size}/${scenes.length}`);
+    return voiceoverMap;
 }
 
 /**

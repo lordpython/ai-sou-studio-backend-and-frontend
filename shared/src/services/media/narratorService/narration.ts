@@ -7,6 +7,7 @@ import { MODELS } from '../../ai/apiClient';
 import { mediaLogger } from '../../infrastructure/logger';
 import { ParallelExecutionEngine } from "../../ai/production/parallelExecutionEngine";
 import { cleanForTTS } from "../../audio-processing/textSanitizer";
+import { containsCameraLanguage, removeCameraSentences } from "../../audio-processing/cameraLanguage";
 import { traceAsync } from "../../tracing";
 import { cloudAutosave } from "../../cloud/cloudStorageService";
 import { logAICall } from "../../infrastructure/aiLogService";
@@ -190,23 +191,49 @@ export async function narrateAllShots(
 
     log.info(`narrateAllShots: narrating ${shotsToProcess.length}/${shots.length} shots`);
 
-    const defaultVoiceConfig: ExtendedVoiceConfig = TONE_VOICE_MAP['dramatic']!;
+    // Voice + style resolve from config (story-level voice design, video purpose,
+    // language) with the legacy 'dramatic' profile only as the final fallback.
+    // A styleOverride from voice design wins via mergeStylePrompts precedence.
+    const baseVoiceConfig = TONE_VOICE_MAP['dramatic']!;
+    const shotLanguageVoice = config?.language && config.language !== 'auto'
+        ? LANGUAGE_VOICE_MAP[config.language]
+        : undefined;
+    const defaultVoiceConfig: ExtendedVoiceConfig = {
+        ...baseVoiceConfig,
+        ...(shotLanguageVoice && { voiceName: shotLanguageVoice }),
+        ...(config?.defaultVoice && { voiceName: config.defaultVoice }),
+        stylePrompt: getAutoStylePrompt('dramatic', config?.videoPurpose, config?.styleOverride),
+    };
 
     const tasks = shotsToProcess
         .map(shot => {
             // Prefer distributed voiceover chunk (scene VO sliced across shots) →
-            // then LLM-generated per-shot scriptSegment (often empty in practice) →
-            // then scene action (last-resort, produces duplicate narration across shots).
-            const rawText = shotNarrationFromVO?.get(shot.id)
-                ?? shot.scriptSegment
-                ?? sceneActionMap.get(shot.sceneId)
-                ?? shot.description;
-            const narrationText = cleanForTTS(rawText || '');
+            // then LLM-generated per-shot scriptSegment. Both are written-for-the-ear
+            // narration, so delivery markers/audio tags are kept intact for TTS.
+            const voText = (shotNarrationFromVO?.get(shot.id) ?? shot.scriptSegment ?? '').trim();
 
-            if (!narrationText.trim()) {
-                log.warn(`Skipping shot ${shot.id}: empty narration text after cleaning`);
+            let ttsText: string;
+            if (voText) {
+                ttsText = containsCameraLanguage(voText) ? removeCameraSentences(voText) : voText;
+            } else {
+                // Last resort: scene action / shot description are VISUAL text —
+                // never speak them verbatim. Strip metadata, then drop every
+                // camera-directed sentence; skip the shot if nothing survives.
+                const fallback = sceneActionMap.get(shot.sceneId) ?? shot.description ?? '';
+                ttsText = removeCameraSentences(cleanForTTS(fallback));
+                if (ttsText) {
+                    log.warn(`Shot ${shot.id}: no voiceover script, narrating sanitized scene text`);
+                }
+            }
+
+            if (!ttsText.trim()) {
+                log.warn(`Skipping shot ${shot.id}: no speakable narration text`);
                 return null;
             }
+
+            // Stored transcript (subtitles/UI) is marker-free even though TTS
+            // receives the marked-up text.
+            const displayText = cleanForTTS(ttsText) || ttsText;
 
             return {
                 id: shot.id,
@@ -215,10 +242,10 @@ export async function narrateAllShots(
                 retryable: true,
                 timeout: 45_000,
                 execute: async (): Promise<{ shotId: string; sceneId: string; audioBlob: Blob; duration: number; text: string }> => {
-                    log.debug(`Narrating shot ${shot.shotNumber} (${shot.id}): "${narrationText.substring(0, 50)}..."`);
-                    const audioBlob = await synthesizeSpeech(narrationText, defaultVoiceConfig, config);
+                    log.debug(`Narrating shot ${shot.shotNumber} (${shot.id}): "${displayText.substring(0, 50)}..."`);
+                    const audioBlob = await synthesizeSpeech(ttsText, defaultVoiceConfig, config);
                     const duration = calculateAudioDuration(audioBlob);
-                    return { shotId: shot.id, sceneId: shot.sceneId, audioBlob, duration, text: narrationText };
+                    return { shotId: shot.id, sceneId: shot.sceneId, audioBlob, duration, text: displayText };
                 },
             };
         })

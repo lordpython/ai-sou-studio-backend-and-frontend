@@ -10,6 +10,7 @@ import { logAICall } from "../../infrastructure/aiLogService";
 import { getEffectiveLegacyTone } from "../../content/tripletUtils";
 import { tripletToPromptFragments } from "../../prompt/vibeLibrary";
 import { convertMarkersForGemini } from "../../audio-processing/deliveryMarkers";
+import { cleanForTTS } from "../../audio-processing/textSanitizer";
 import { generateDeapiQwenTTS, mapLanguageToDeApiFormat, DEAPI_TTS_MODELS, type DeApiTtsModel } from "../deapiService";
 import {
     TTSProvider,
@@ -164,11 +165,20 @@ function pcmToWav(pcmData: Uint8Array): Blob {
     return new Blob([wavData], { type: 'audio/wav' });
 }
 
-function formatTextWithStyle(text: string, stylePrompt?: StylePrompt): string {
+/**
+ * Compose the final TTS prompt: director's notes first, then an explicit
+ * synthesis preamble and labeled transcript. The Gemini TTS guide warns that
+ * vague prompts can be rejected (PROHIBITED_CONTENT) or cause the model to
+ * read the style instructions aloud — the preamble + label prevent both.
+ * Exported for tests.
+ */
+export function formatTextWithStyle(text: string, stylePrompt?: StylePrompt): string {
     const { inlineText, proseInstructions } = convertMarkersForGemini(text);
     const baseNote = buildDirectorNote(stylePrompt);
     const combinedNote = [baseNote, proseInstructions].filter(Boolean).join(". ");
-    return combinedNote ? `${combinedNote}:\n${inlineText}` : inlineText;
+    return combinedNote
+        ? `${combinedNote}\n\nTTS the following transcript:\n${inlineText}`
+        : `TTS the following transcript:\n${inlineText}`;
 }
 
 // --- Core TTS ---
@@ -197,8 +207,11 @@ export const synthesizeSpeech = traceAsync(
         if (mergedConfig.provider === 'deapi_qwen') {
             log.info('Routing to DeAPI Qwen3 TTS...');
             const qwenLang = mapLanguageToDeApiFormat(mergedConfig.language);
+            // Qwen has no audio-tag support — strip inline delivery markers so
+            // they are never read aloud; expression rides on the director note.
+            const qwenText = cleanForTTS(text) || text;
             return await withRetry(() =>
-                generateDeapiQwenTTS(text, directorNote, qwenLang, mergedConfig.deapiModel)
+                generateDeapiQwenTTS(qwenText, directorNote, qwenLang, mergedConfig.deapiModel)
             , 3, 2000, 2);
         }
 

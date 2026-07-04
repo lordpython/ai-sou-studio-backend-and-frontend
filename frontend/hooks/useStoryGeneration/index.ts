@@ -67,7 +67,7 @@ import {
 } from '@/services/media/visualConsistencyService';
 import { getCharacterSeed } from '@/services/media/imageService';
 import { cleanForSubtitles } from '@/services/audio-processing/textSanitizer';
-import { generateVoiceoverScripts } from '@/services/ai/storyPipeline';
+import { generateVoiceoverScripts, designNarratorVoice } from '@/services/ai/storyPipeline';
 import { detectLanguage } from '@/services/content/languageDetector';
 import { enhanceVideoPrompt } from '@/services/media/deapiPromptService';
 
@@ -82,8 +82,6 @@ import {
     resolveStoryPurpose,
     clearStoryLocalStorage,
     ANIMATION_CIRCUIT_BREAKER_THRESHOLD,
-    cleanNarrationText,
-    inferSceneEmotion,
     stripImageDataForStorage,
     mapStoryStepToStoryModeStep,
     buildStoryModeState,
@@ -1361,8 +1359,9 @@ export function useStoryGeneration(projectId?: string | null) {
 
     /**
      * Step 6: Generate per-shot narration (TTS).
-     * Uses narrateAllShots() for per-shot audio segments, with resume logic to skip
-     * already-narrated shots. Falls back to voiceover scripts → scene action → description.
+     * Rewrites screenplay action into spoken voiceover (camera language validated
+     * out), casts a story-matched narrator voice, then uses narrateAllShots() for
+     * per-shot audio segments with resume logic to skip already-narrated shots.
      */
     const generateNarration = useCallback(async () => {
         if (!state.shotlist || state.shotlist.length === 0) {
@@ -1379,36 +1378,11 @@ export function useStoryGeneration(projectId?: string | null) {
 
         try {
             const screenplayScenes = state.script?.scenes || [];
-            const totalScenes = state.breakdown.length;
 
-            // Step A: Generate voiceover scripts from screenplay action text.
-            // This rewrites camera directions into spoken narration with delivery markers.
-            setProgress({ message: 'Rewriting scripts for voiceover...', percent: 12 });
-            const breakdownHooks = state.breakdown.map((s: ScreenplayScene) => {
-                // Extract emotional hook from breakdown metadata if available
-                const action = s.action || '';
-                return action.length > 100 ? action.slice(0, 100) : action;
-            });
-            const voiceoverMap = await generateVoiceoverScripts(screenplayScenes, breakdownHooks);
-
-            const scenesForNarration: Scene[] = state.breakdown.map((scene, idx) => {
-                const screenplayScene = screenplayScenes.find((s: ScreenplayScene) => s.id === scene.id) || screenplayScenes[idx];
-                const rawAction = screenplayScene?.action || scene.action;
-                // Use voiceover script if available (has delivery markers), else fall back to cleaned action
-                const narrationText = voiceoverMap.get(scene.id) || rawAction;
-                const { emotionalTone, instructionTriplet } = inferSceneEmotion(scene, idx, totalScenes);
-                return {
-                    id: scene.id,
-                    name: scene.heading,
-                    duration: 8, // Default duration, will be adjusted by TTS
-                    visualDescription: scene.action,
-                    narrationScript: cleanNarrationText(narrationText),
-                    emotionalTone,
-                    instructionTriplet,
-                };
-            });
-
-            // Detect language from multiple sources for robust Arabic detection
+            // Detect language BEFORE the voiceover rewrite — the rewrite prompt is
+            // language-aware, and detecting afterwards previously left Arabic
+            // stories with English rewrite instructions (which failed and fell
+            // back to camera-direction action text).
             const sampleSources = [
                 state.breakdown[0]?.action || '',
                 state.breakdown[0]?.heading || '',
@@ -1416,15 +1390,35 @@ export function useStoryGeneration(projectId?: string | null) {
                 screenplayScenes[0]?.heading || '',
             ].join(' ');
             const detectedLang = detectLanguage(sampleSources);
-
-            // Load TTS settings from state
-            // Arabic text requires DeAPI Qwen TTS — Gemini TTS voices don't support Arabic
             const isArabic = detectedLang === 'ar';
+            const narrationLang = isArabic ? ('ar' as const) : ('en' as const);
+
+            // Story-level context so narration keeps the story's register instead
+            // of defaulting to generic epic delivery.
+            const storyContext = {
+                concept: topic || state.script?.title || state.breakdown[0]?.heading || '',
+                genre: state.genre,
+            };
+
+            // Step A: rewrite screenplay action into spoken narration (camera
+            // language validated out) and cast a story-matched narrator voice.
+            setProgress({ message: 'Rewriting scripts for voiceover...', percent: 12 });
+            const [voiceoverMap, voiceDesign] = await Promise.all([
+                generateVoiceoverScripts(screenplayScenes, undefined, narrationLang, storyContext),
+                designNarratorVoice(storyContext, narrationLang),
+            ]);
+
+            // Load TTS settings from state. Default provider: DeAPI Qwen for
+            // Arabic (legacy routing), Gemini otherwise.
             const narratorConfig: NarratorConfig = {
-                videoPurpose: 'storytelling',
+                videoPurpose: resolveStoryPurpose(state.genre),
                 ...(isArabic ? { language: 'ar' as const } : {}),
                 provider: state.ttsProvider || (isArabic ? 'deapi_qwen' : 'gemini'),
                 ...(state.ttsModel && { deapiModel: resolveTtsModel(state.ttsModel) }),
+                ...(voiceDesign && {
+                    styleOverride: voiceDesign.stylePrompt,
+                    defaultVoice: voiceDesign.voiceName,
+                }),
             };
 
             // Resume logic: identify shots already narrated
@@ -1533,7 +1527,7 @@ export function useStoryGeneration(projectId?: string | null) {
         } finally {
             setIsProcessing(false);
         }
-    }, [state, sessionId, pushState]);
+    }, [state, sessionId, pushState, topic]);
 
     /**
      * Step 7: Animate shots using Veo or DeAPI
