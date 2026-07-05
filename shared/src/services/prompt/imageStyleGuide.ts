@@ -82,6 +82,15 @@ const STYLE_DEFAULTS: Record<string, StyleDefaults> = {
     composition: { shot_type: "medium shot", camera_angle: "eye-level", framing: "rule of thirds" },
     mood: "dramatic cinematic",
   },
+  "film noir": {
+    lighting: { source: "venetian blind slats", quality: "hard high-contrast", direction: "side-lit" },
+    color_palette: ["true black", "silver gray", "bright white highlights"],
+    textures: ["35mm film grain", "cigarette smoke haze"],
+    effects: ["deep shadows", "rain-streaked glass"],
+    camera: { lens: "35mm", depth_of_field: "deep", focus: "subject" },
+    composition: { shot_type: "medium shot", camera_angle: "low angle", framing: "dutch angle" },
+    mood: "brooding noir",
+  },
   "anime / manga": {
     lighting: { source: "soft ambient", quality: "cel-shaded flat", direction: "front-lit" },
     color_palette: ["vibrant saturated", "pastel highlights", "deep ink shadows"],

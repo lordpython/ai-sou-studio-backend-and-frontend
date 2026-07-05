@@ -4,6 +4,7 @@
  */
 export const ART_STYLES = [
   "Cinematic",
+  "Film Noir",
   "Anime / Manga",
   "Cyberpunk",
   "Watercolor",
@@ -27,6 +28,8 @@ export type ArtStyle = (typeof ART_STYLES)[number];
 export const IMAGE_STYLE_MODIFIERS: Record<string, string> = {
   Cinematic:
     "Cinematic movie still, 35mm film grain, anamorphic lens flare, hyper-realistic, dramatic lighting, 8k resolution",
+  "Film Noir":
+    "Film noir style, black and white, high contrast, dramatic shadows, venetian blind lighting, 1940s detective movie aesthetic, moody atmosphere",
   "Anime / Manga":
     "High-quality Anime style, Studio Ghibli aesthetic, vibrant colors, detailed backgrounds, cel shaded, expressive",
   Cyberpunk:
@@ -60,6 +63,8 @@ export const IMAGE_STYLE_MODIFIERS: Record<string, string> = {
 export const VIDEO_STYLE_MODIFIERS: Record<string, string> = {
   Cinematic:
     "Cinematic movie shot, slow camera movement, 35mm film grain, hyper-realistic, dramatic lighting, 8k resolution",
+  "Film Noir":
+    "Film noir scene, black and white, drifting cigarette smoke, rain on windows, hard key light, deep shadows, slow dolly movement",
   "Anime / Manga":
     "High-quality Anime animation, Studio Ghibli style, moving clouds, wind effects, vibrant colors",
   Cyberpunk:

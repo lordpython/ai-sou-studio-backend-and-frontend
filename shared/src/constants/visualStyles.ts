@@ -153,6 +153,38 @@ export const VISUAL_STYLES: Record<string, VisualStyle> = {
 export type VisualStyleKey = keyof typeof VISUAL_STYLES;
 
 /**
+ * Canonical mapping from UI style keys (VISUAL_STYLES ids) to the art-style
+ * names used by the prompt layer (IMAGE_STYLE_MODIFIERS / STYLE_DEFAULTS /
+ * styleEnhancements). Without this, an id like "ANIME" misses every prompt
+ * table and image generation silently falls back to Cinematic.
+ */
+export const VISUAL_STYLE_ART_MAP: Record<VisualStyleKey, string> = {
+    CINEMATIC: 'Cinematic',
+    NOIR: 'Film Noir',
+    COMIC: 'Comic Book',
+    ANIME: 'Anime / Manga',
+    WATERCOLOR: 'Watercolor',
+    OIL_PAINTING: 'Oil Painting',
+    CYBERPUNK: 'Cyberpunk',
+    DARK_FANTASY: 'Dark Fantasy',
+    PHOTOREALISTIC: 'Photorealistic',
+    PIXEL_ART: 'Pixel Art',
+    MINIMALIST: 'Minimalist / Tutorial',
+    SURREALIST: 'Surrealist',
+};
+
+/**
+ * Resolve any stored style value to an art-style prompt name.
+ * - VisualStyleKey ("ANIME") → mapped name ("Anime / Manga")
+ * - legacy art-style names ("Cinematic", "Pop Music Video") → unchanged
+ * - null/undefined/empty → "Cinematic"
+ */
+export function visualStyleToArtStyle(style: string | null | undefined): string {
+    if (!style) return 'Cinematic';
+    return VISUAL_STYLE_ART_MAP[style as VisualStyleKey] ?? style;
+}
+
+/**
  * Get all visual styles as array
  */
 export function getVisualStylesArray(): VisualStyle[] {
