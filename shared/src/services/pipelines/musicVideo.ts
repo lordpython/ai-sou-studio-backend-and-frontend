@@ -43,7 +43,7 @@ const config: FormatConfig = {
   sessionPrefix: 'mv',
   loggerName: 'MusicVideoPipeline',
   temperature: 0.9,
-  visualStyle: 'Pop Music Video',  // overridden by getVisualStyle based on genre
+  visualStyle: 'Pop Music Video',  // overridden by getVisualStyle: request.visualStyle, else genre-derived
   defaultMood: 'energetic',
   aspectRatio: '16:9',
   emotionalTone: 'friendly',  // overridden per genre in scene construction

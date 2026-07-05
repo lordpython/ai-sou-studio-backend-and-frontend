@@ -214,7 +214,7 @@ export function StoryPanel({
       characters: storedState?.characters || [],
       shotlist,
       genre: formatPipelineHook.selectedGenre || storyHook.state.genre,
-      visualStyle: storyHook.state.visualStyle || paramsStyle || 'Cinematic',
+      visualStyle: storyHook.state.visualStyle || formatPipelineHook.visualStyle || paramsStyle || 'Cinematic',
       aspectRatio: partialResults.aspectRatio || storyHook.state.aspectRatio || '16:9',
       imageProvider: storyHook.state.imageProvider || 'gemini',
       scenesWithShots: Array.from(new Set(shotlist.map((shot: ShotlistEntry) => shot.sceneId))),
