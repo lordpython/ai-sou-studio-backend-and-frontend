@@ -12,6 +12,7 @@
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { visualStyleToArtStyle, type VisualStyleKey } from '@/constants/visualStyles';
 import type { VideoFormat, CheckpointState } from '@/types';
 import type { IndexedDocument } from '@/services/content/documentParser';
 import type { PipelineCallbacks, PipelineResult } from '@/services/pipelines/formatRouter';
@@ -54,6 +55,8 @@ export interface UseFormatPipelineReturn {
   setFormat: (format: VideoFormat) => void;
   setGenre: (genre: string) => void;
   setIdea: (idea: string) => void;
+  visualStyle: VisualStyleKey;
+  setVisualStyle: (style: VisualStyleKey) => void;
   setReferenceDocuments: (docs: IndexedDocument[]) => void;
 
   // Execution state
@@ -81,6 +84,7 @@ export function useFormatPipeline(): UseFormatPipelineReturn {
   const [selectedFormat, setSelectedFormat] = useState<VideoFormat | null>(null);
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
   const [idea, setIdea] = useState('');
+  const [visualStyle, setVisualStyle] = useState<VisualStyleKey>('CINEMATIC');
   const [referenceDocuments, setReferenceDocuments] = useState<IndexedDocument[]>([]);
 
   // Execution state
@@ -211,6 +215,7 @@ export function useFormatPipeline(): UseFormatPipelineReturn {
           formatId: selectedFormat,
           idea,
           genre: selectedGenre ?? undefined,
+          visualStyle: visualStyleToArtStyle(visualStyle),
           language: detectLanguage(idea),
           referenceDocuments: referenceDocuments.length > 0 ? referenceDocuments : undefined,
           userId,
@@ -238,7 +243,7 @@ export function useFormatPipeline(): UseFormatPipelineReturn {
       checkpointSystemRef.current = null;
       cancelFnRef.current = null;
     }
-  }, [selectedFormat, selectedGenre, idea, referenceDocuments, isRunning, updateTaskFromPhase]);
+  }, [selectedFormat, selectedGenre, idea, visualStyle, referenceDocuments, isRunning, updateTaskFromPhase]);
 
   const cancel = useCallback(() => {
     if (!isRunning) return;
@@ -276,6 +281,7 @@ export function useFormatPipeline(): UseFormatPipelineReturn {
     setSelectedFormat(null);
     setSelectedGenre(null);
     setIdea('');
+    setVisualStyle('CINEMATIC');
     setReferenceDocuments([]);
     setIsRunning(false);
     setIsCancelling(false);
@@ -297,6 +303,8 @@ export function useFormatPipeline(): UseFormatPipelineReturn {
     setFormat,
     setGenre,
     setIdea,
+    visualStyle,
+    setVisualStyle,
     setReferenceDocuments,
 
     isRunning,

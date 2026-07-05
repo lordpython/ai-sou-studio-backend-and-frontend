@@ -25,6 +25,8 @@ import {
 import { cn } from '@/lib/utils';
 import type { VideoFormat, FormatMetadata } from '@/types';
 import { formatRegistry } from '@/services/pipelines/formatRegistry';
+import { StyleTileGallery } from '@/components/creation/StyleTileGallery';
+import type { VisualStyleKey } from '@/constants/visualStyles';
 
 // Map format IDs to lucide icons
 const FORMAT_ICONS: Record<VideoFormat, React.ElementType> = {
@@ -65,6 +67,8 @@ export interface FormatSelectorProps {
   onGenreSelect: (genre: string) => void;
   idea: string;
   onIdeaChange: (idea: string) => void;
+  selectedStyle: VisualStyleKey;
+  onStyleSelect: (style: VisualStyleKey) => void;
   onExecute: () => void;
   isProcessing?: boolean;
 }
@@ -76,6 +80,8 @@ export function FormatSelector({
   onGenreSelect,
   idea,
   onIdeaChange,
+  selectedStyle,
+  onStyleSelect,
   onExecute,
   isProcessing = false,
 }: FormatSelectorProps) {
@@ -194,6 +200,25 @@ export function FormatSelector({
                   );
                 })}
               </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Visual Style - shown once a format is selected, so the look is locked before agents run */}
+        <AnimatePresence>
+          {selectedFormat && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="mb-8"
+            >
+              <StyleTileGallery
+                selectedStyle={selectedStyle}
+                onSelectStyle={onStyleSelect}
+                disabled={isProcessing}
+              />
             </motion.div>
           )}
         </AnimatePresence>

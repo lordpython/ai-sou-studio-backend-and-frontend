@@ -654,6 +654,8 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                             onGenreSelect={fpHook.setGenre}
                             idea={fpHook.idea}
                             onIdeaChange={fpHook.setIdea}
+                            selectedStyle={fpHook.visualStyle}
+                            onStyleSelect={fpHook.setVisualStyle}
                             onExecute={() => onFormatExecute?.()}
                             isProcessing={fpHook.isRunning}
                         />

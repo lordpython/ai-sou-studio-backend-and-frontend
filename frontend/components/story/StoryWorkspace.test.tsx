@@ -54,6 +54,8 @@ describe('StoryWorkspace', () => {
           setFormat: vi.fn(),
           setGenre: vi.fn(),
           setIdea: vi.fn(),
+          visualStyle: 'CINEMATIC',
+          setVisualStyle: () => {},
           setReferenceDocuments: vi.fn(),
           isRunning: false,
           isCancelling: false,
