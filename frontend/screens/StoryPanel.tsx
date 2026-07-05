@@ -141,6 +141,7 @@ export function StoryPanel({
       const genre = formatPipelineHook.selectedGenre || 'Drama';
       onSetStoryInitialTopic(idea);
       storyHook.updateGenre(genre);
+      storyHook.updateVisualStyle(formatPipelineHook.visualStyle);
       storyHook.generateBreakdown(idea, genre);
     } else {
       const user = getCurrentUser();
@@ -358,9 +359,10 @@ export function StoryPanel({
         onFormatExecute={handleFormatExecute}
         onOpenInEditor={handleOpenInEditor}
         onContinueFromFormatPipeline={handleContinueFromFormatPipeline}
-        onGenerateIdea={(storyTopic, genre) => {
+        onGenerateIdea={(storyTopic, genre, visualStyle) => {
           onSetStoryInitialTopic(storyTopic);
           storyHook.updateGenre(genre);
+          storyHook.updateVisualStyle(visualStyle);
           storyHook.generateBreakdown(storyTopic, genre);
         }}
         onExportScript={storyHook.exportScreenplay}

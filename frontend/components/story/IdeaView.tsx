@@ -4,12 +4,14 @@ import { BlurFade } from '@/components/motion-primitives/blur-fade';
 import { TextEffect } from '@/components/motion-primitives/text-effect';
 import { Sparkles, Heart, Laugh, Skull, Rocket, Search, Sword, Ghost, Crown, Baby, BookOpen, Lightbulb, Wand2, ChevronRight, Layout, ArrowRight } from 'lucide-react';
 import { TemplatesGallery } from './TemplatesGallery';
+import { StyleTileGallery } from '@/components/creation/StyleTileGallery';
+import type { VisualStyleKey } from '@/constants/visualStyles';
 import type { StoryState } from '@/types';
 import { useLanguage } from '@/i18n/useLanguage';
 
 interface IdeaViewProps {
     initialTopic?: string;
-    onGenerate: (topic: string, genre: string) => void;
+    onGenerate: (topic: string, genre: string, visualStyle: VisualStyleKey) => void;
     onApplyTemplate?: (state: Partial<StoryState>) => void;
     isProcessing?: boolean;
 }
@@ -53,6 +55,7 @@ export const IdeaView: React.FC<IdeaViewProps> = ({
     const { t } = useLanguage();
     const [topic, setTopic] = useState(initialTopic);
     const [genre, setGenre] = useState('Drama');
+    const [visualStyle, setVisualStyle] = useState<VisualStyleKey>('CINEMATIC');
     const [showAllGenres, setShowAllGenres] = useState(false);
     const [showTemplatesGallery, setShowTemplatesGallery] = useState(false);
     const [expandMessage, setExpandMessage] = useState<string | null>(null);
@@ -87,7 +90,7 @@ export const IdeaView: React.FC<IdeaViewProps> = ({
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (topic.trim() && !isProcessing) {
-            onGenerate(topic.trim(), genre);
+            onGenerate(topic.trim(), genre, visualStyle);
         }
     };
 
@@ -254,6 +257,14 @@ export const IdeaView: React.FC<IdeaViewProps> = ({
                             })}
                         </div>
                     </div>
+
+                    {/* Visual Style — locked before agents run */}
+                    <StyleTileGallery
+                        selectedStyle={visualStyle}
+                        onSelectStyle={setVisualStyle}
+                        label={t('story.visualStyle')}
+                        disabled={isProcessing}
+                    />
 
                     {/* Submit */}
                     <div>

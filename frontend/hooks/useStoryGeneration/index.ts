@@ -30,6 +30,7 @@ import {
 } from '@/services/ai/production';
 import { breakAllScenesIntoShots, mapShotsToShotlistEntries } from '@/services/ai/shotBreakdownAgent';
 import { storyModeStore } from '@/services/ai/production/store';
+import { visualStyleToArtStyle } from '@/constants/visualStyles';
 import type { StoryModeState } from '@/services/ai/production/types';
 import {
     narrateScene,
@@ -529,7 +530,7 @@ export function useStoryGeneration(projectId?: string | null) {
                 // Enrich with coreAnchors for stronger prompt anchoring in image generation
                 const enrichedCharacters = enrichCharactersWithCoreAnchors(
                     storyState.characters,
-                    state.visualStyle || 'Cinematic'
+                    visualStyleToArtStyle(state.visualStyle)
                 );
 
                 setState((prev: StoryState) => ({
@@ -566,7 +567,7 @@ export function useStoryGeneration(projectId?: string | null) {
                 char.name,
                 char.visualDescription ?? '',
                 sessionId,
-                state.visualStyle || 'Cinematic',
+                visualStyleToArtStyle(state.visualStyle),
                 state.deapiImageModel,
             );
 
@@ -969,7 +970,7 @@ export function useStoryGeneration(projectId?: string | null) {
             const { generateImageFromPrompt } = await import('@/services/media/imageService');
 
             const updatedShotlist: ShotlistEntry[] = [...state.shotlist];
-            const style = state.visualStyle || 'Cinematic';
+            const style = visualStyleToArtStyle(state.visualStyle);
 
             // Build character input list for structured prompt builder
             const characterInputs = toCharacterInputs(state.characters);
@@ -1271,7 +1272,7 @@ export function useStoryGeneration(projectId?: string | null) {
 
         try {
             const { generateImageFromPrompt } = await import('@/services/media/imageService');
-            const style = state.visualStyle || 'Cinematic';
+            const style = visualStyleToArtStyle(state.visualStyle);
 
             // Build prompt from shot details or use custom prompt
             const baseDescription = customPrompt || shot?.description || existingEntry?.description || '';
@@ -1765,7 +1766,7 @@ export function useStoryGeneration(projectId?: string | null) {
                     } else {
                         videoUrl = await generateVideoFromPrompt(
                             animationPrompt,
-                            state.visualStyle || 'Cinematic',
+                            visualStyleToArtStyle(state.visualStyle),
                             '',
                             aspectRatio,
                             6,

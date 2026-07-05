@@ -47,7 +47,7 @@ interface StageProgress {
 
 interface StoryWorkspaceProps {
     storyState: StoryState;
-    onGenerateIdea?: (topic: string, genre: string) => void;
+    onGenerateIdea?: (topic: string, genre: string, visualStyle: VisualStyleKey) => void;
     initialTopic?: string;
     onExportScript?: () => void;
     onRegenerateScene?: (sceneNumber: number, feedback: string) => void;
@@ -625,7 +625,7 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                         <motion.div key="idea" {...quickFade} className="h-full">
                             <IdeaView
                                 initialTopic={fpHook.idea || initialTopic}
-                                onGenerate={(topic, genre) => onGenerateIdea?.(topic, genre)}
+                                onGenerate={(topic, genre, visualStyle) => onGenerateIdea?.(topic, genre, visualStyle)}
                                 onApplyTemplate={onApplyTemplate}
                                 isProcessing={isProcessing}
                             />
@@ -682,7 +682,7 @@ export const StoryWorkspace: React.FC<StoryWorkspaceProps> = ({
                 <motion.div key="idea" {...quickFade} className="h-full">
                     <IdeaView
                         initialTopic={initialTopic}
-                        onGenerate={(topic, genre) => onGenerateIdea?.(topic, genre)}
+                        onGenerate={(topic, genre, visualStyle) => onGenerateIdea?.(topic, genre, visualStyle)}
                         onApplyTemplate={onApplyTemplate}
                         isProcessing={isProcessing}
                     />
