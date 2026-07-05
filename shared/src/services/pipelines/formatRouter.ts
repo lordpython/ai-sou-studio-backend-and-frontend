@@ -20,6 +20,12 @@ export interface PipelineRequest {
   formatId: VideoFormat;
   idea: string;
   genre?: string;
+  /**
+   * User-selected art-style prompt name (e.g. "Anime / Manga"), already
+   * resolved from a VisualStyleKey by the UI (visualStyleToArtStyle).
+   * When absent, each format's config.visualStyle default applies.
+   */
+  visualStyle?: string;
   language: 'ar' | 'en';
   referenceDocuments?: IndexedDocument[];
   userId: string;

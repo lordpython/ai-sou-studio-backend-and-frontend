@@ -84,7 +84,7 @@ export class MusicVideoPipeline extends BasePipeline {
 
   /** Visual style depends on genre */
   protected getVisualStyle(ctx: PipelineContext, _sceneIndex: number): string {
-    return `${ctx.request.genre ?? 'Pop'} Music Video`;
+    return ctx.request.visualStyle ?? `${ctx.request.genre ?? 'Pop'} Music Video`;
   }
 
   /** Join all dialogue lines for shotlist (lyrics need full text) */

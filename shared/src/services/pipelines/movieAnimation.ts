@@ -78,7 +78,7 @@ export class MovieAnimationPipeline implements FormatPipeline {
         topic: request.idea,
         generateCharacterRefs: true,
         generateVisuals: true,
-        visualStyle: 'Cinematic',
+        visualStyle: request.visualStyle ?? 'Cinematic',
         formatId: FORMAT_ID,
         genre: request.genre,
         language,

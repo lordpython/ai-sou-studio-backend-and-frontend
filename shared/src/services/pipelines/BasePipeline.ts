@@ -677,8 +677,8 @@ export abstract class BasePipeline implements FormatPipeline {
    * Returns the visual style string for a given scene index.
    * Override if style depends on request.genre (e.g., music video).
    */
-  protected getVisualStyle(_ctx: PipelineContext, _sceneIndex: number): string {
-    return this.config.visualStyle;
+  protected getVisualStyle(ctx: PipelineContext, _sceneIndex: number): string {
+    return ctx.request.visualStyle ?? this.config.visualStyle;
   }
 
   /**
