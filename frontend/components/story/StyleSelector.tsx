@@ -19,6 +19,7 @@ import {
     type DeApiImageModel,
 } from '@/services/media/deapiService/models';
 import { useDeApiModels } from '@/hooks/useDeApiModels';
+import { getStyleGradient } from '@/components/creation/StyleTileGallery';
 
 interface StyleSelectorProps {
     selectedStyle: VisualStyleKey;
@@ -395,24 +396,5 @@ export const StyleSelector: React.FC<StyleSelectorProps> = ({
         </div>
     );
 };
-
-function getStyleGradient(styleId: string): string {
-    const gradients: Record<string, string> = {
-        CINEMATIC: 'bg-gradient-to-br from-amber-900/40 to-slate-900/60',
-        NOIR: 'bg-gradient-to-br from-zinc-700 to-black',
-        COMIC: 'bg-gradient-to-br from-red-500/30 to-yellow-500/30',
-        ANIME: 'bg-gradient-to-br from-pink-500/30 to-blue-500/30',
-        WATERCOLOR: 'bg-gradient-to-br from-blue-300/30 to-pink-300/30',
-        OIL_PAINTING: 'bg-gradient-to-br from-amber-700/40 to-rose-800/40',
-        CYBERPUNK: 'bg-gradient-to-br from-purple-600/40 to-cyan-500/40',
-        DARK_FANTASY: 'bg-gradient-to-br from-slate-800 to-purple-950',
-        PHOTOREALISTIC: 'bg-gradient-to-br from-emerald-800/30 to-blue-800/30',
-        PIXEL_ART: 'bg-gradient-to-br from-green-500/30 to-blue-500/30',
-        MINIMALIST: 'bg-gradient-to-br from-zinc-200/20 to-zinc-400/20',
-        SURREALIST: 'bg-gradient-to-br from-orange-500/30 to-indigo-600/40',
-    };
-
-    return gradients[styleId] || 'bg-gradient-to-br from-zinc-700 to-zinc-900';
-}
 
 export default StyleSelector;
