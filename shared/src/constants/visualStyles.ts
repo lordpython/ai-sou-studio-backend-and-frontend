@@ -16,7 +16,7 @@ export interface VisualStyle {
     category: 'cinematic' | 'artistic' | 'stylized' | 'modern';
 }
 
-export const VISUAL_STYLES: Record<string, VisualStyle> = {
+export const VISUAL_STYLES = {
     CINEMATIC: {
         id: 'CINEMATIC',
         name: 'Cinematic',
@@ -148,7 +148,7 @@ export const VISUAL_STYLES: Record<string, VisualStyle> = {
         sampleImage: '/samples/surrealist.jpg',
         category: 'artistic',
     },
-} as const;
+} as const satisfies Record<string, VisualStyle>;
 
 export type VisualStyleKey = keyof typeof VISUAL_STYLES;
 

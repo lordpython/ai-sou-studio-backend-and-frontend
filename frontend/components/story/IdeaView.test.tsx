@@ -19,6 +19,7 @@ vi.mock('framer-motion', () => ({
     },
     AnimatePresence: ({ children }: any) => <>{children}</>,
     useInView: () => true,
+    useReducedMotion: () => false,
 }));
 
 vi.mock('@/i18n/useLanguage', () => ({

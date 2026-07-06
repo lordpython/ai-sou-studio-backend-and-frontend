@@ -2,9 +2,13 @@
  * StyleTileGallery — compact visual-style tile grid used at creation entry
  * (FormatSelector, IdeaView) so users lock a style BEFORE agents run.
  * Full-page StyleSelector (breakdown step) remains for later adjustments.
+ *
+ * Visual reference: Gemini "Create videos" template gallery — borderless
+ * full-bleed tiles, large corner radius, white label bottom-left on a scrim.
  */
 import React from 'react';
 import { Check } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { VISUAL_STYLES, type VisualStyleKey } from '@/constants/visualStyles';
 
 /** Gradient fallbacks per style id — shared with StyleSelector. */
@@ -26,6 +30,19 @@ export function getStyleGradient(styleId: string): string {
     return gradients[styleId] || 'bg-gradient-to-br from-zinc-700 to-zinc-900';
 }
 
+/** Single spring used for every interaction in the gallery — keep motion consistent. */
+const SPRING = { type: 'spring', stiffness: 400, damping: 30 } as const;
+
+const gridVariants = {
+    hidden: {},
+    visible: { transition: { staggerChildren: 0.03 } },
+};
+
+const tileVariants = {
+    hidden: { opacity: 0, y: 8 },
+    visible: { opacity: 1, y: 0, transition: SPRING },
+};
+
 export interface StyleTileGalleryProps {
     selectedStyle: VisualStyleKey;
     onSelectStyle: (style: VisualStyleKey) => void;
@@ -40,6 +57,8 @@ export function StyleTileGallery({
     disabled = false,
 }: StyleTileGalleryProps) {
     const styles = Object.values(VISUAL_STYLES);
+    const reduceMotion = useReducedMotion();
+    const interactive = !disabled && !reduceMotion;
 
     return (
         <div>
@@ -48,26 +67,32 @@ export function StyleTileGallery({
                     {label}
                 </span>
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+            <motion.div
+                className="grid grid-cols-2 sm:grid-cols-3 gap-3"
+                variants={reduceMotion ? undefined : gridVariants}
+                initial="hidden"
+                animate="visible"
+            >
                 {styles.map((style) => {
                     const isSelected = selectedStyle === style.id;
                     return (
-                        <button
+                        <motion.button
                             key={style.id}
                             type="button"
                             aria-pressed={isSelected}
                             aria-label={style.name}
                             data-style-id={style.id}
-                            onClick={() => !disabled && onSelectStyle(style.id as VisualStyleKey)}
+                            variants={reduceMotion ? undefined : tileVariants}
+                            whileHover={interactive ? { scale: 1.02 } : undefined}
+                            whileTap={interactive ? { scale: 0.98 } : undefined}
+                            transition={SPRING}
+                            onClick={() => !disabled && onSelectStyle(style.id)}
                             disabled={disabled}
                             className={`
-                                group relative overflow-hidden rounded-sm text-left
-                                transition-all duration-200
+                                group relative overflow-hidden rounded-2xl text-left
+                                focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400
                                 disabled:opacity-40 disabled:cursor-not-allowed
-                                ${isSelected
-                                    ? 'border-2 border-blue-500 ring-1 ring-blue-500/20'
-                                    : 'border border-zinc-800 hover:border-zinc-600'
-                                }
+                                ${isSelected ? 'ring-2 ring-blue-500' : 'ring-0'}
                             `}
                         >
                             <div className={`aspect-video relative ${getStyleGradient(style.id)}`}>
@@ -75,27 +100,35 @@ export function StyleTileGallery({
                                     <img
                                         src={style.sampleImage}
                                         alt=""
-                                        className="absolute inset-0 w-full h-full object-cover"
+                                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-105 motion-reduce:transform-none"
                                         onError={(e) => {
                                             (e.target as HTMLImageElement).style.display = 'none';
                                         }}
                                     />
                                 )}
-                                <div className="absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/85 to-transparent">
-                                    <span className="text-[11px] font-medium text-zinc-100 leading-tight">
+                                <div className="absolute inset-x-0 bottom-0 px-3 pb-2 pt-6 bg-gradient-to-t from-black/60 via-black/25 to-transparent">
+                                    <span className="text-[13px] font-normal text-white leading-tight drop-shadow-sm">
                                         {style.name}
                                     </span>
                                 </div>
-                                {isSelected && (
-                                    <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-sm bg-blue-500 flex items-center justify-center">
-                                        <Check className="w-3 h-3 text-white" />
-                                    </div>
-                                )}
+                                <AnimatePresence>
+                                    {isSelected && (
+                                        <motion.div
+                                            initial={reduceMotion ? false : { scale: 0.5, opacity: 0 }}
+                                            animate={{ scale: 1, opacity: 1 }}
+                                            exit={reduceMotion ? undefined : { scale: 0.5, opacity: 0 }}
+                                            transition={SPRING}
+                                            className="absolute top-2 right-2 w-5 h-5 rounded-full bg-blue-500 flex items-center justify-center shadow-md"
+                                        >
+                                            <Check className="w-3 h-3 text-white" />
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
                             </div>
-                        </button>
+                        </motion.button>
                     );
                 })}
-            </div>
+            </motion.div>
         </div>
     );
 }
